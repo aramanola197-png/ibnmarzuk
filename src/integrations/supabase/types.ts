@@ -200,7 +200,15 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      input_kind: "text" | "url" | "pdf" | "docx" | "image" | "github" | "brief"
+      input_kind:
+        | "text"
+        | "url"
+        | "pdf"
+        | "docx"
+        | "image"
+        | "github"
+        | "brief"
+        | "upload"
       project_status: "pending" | "running" | "complete" | "failed"
       project_type:
         | "bounty"
@@ -344,7 +352,16 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      input_kind: ["text", "url", "pdf", "docx", "image", "github", "brief"],
+      input_kind: [
+        "text",
+        "url",
+        "pdf",
+        "docx",
+        "image",
+        "github",
+        "brief",
+        "upload",
+      ],
       project_status: ["pending", "running", "complete", "failed"],
       project_type: [
         "bounty",
