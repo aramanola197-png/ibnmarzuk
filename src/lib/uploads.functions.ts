@@ -63,7 +63,7 @@ export const registerUpload = createServerFn({ method: "POST" })
         size: data.size,
         original_name: data.original_name,
         extracted_text: extracted_text.slice(0, 200_000),
-        extracted_meta,
+        extracted_meta: extracted_meta as never,
       })
       .select()
       .single();
