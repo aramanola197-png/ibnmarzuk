@@ -129,3 +129,88 @@
     mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
   }
 }
+
+/* APEX markdown prose */
+.apex-prose {
+  color: var(--color-foreground);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+.apex-prose h1, .apex-prose h2, .apex-prose h3, .apex-prose h4 {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--color-foreground);
+  margin-top: 1.5em;
+  margin-bottom: 0.6em;
+  letter-spacing: -0.01em;
+}
+.apex-prose h1 { font-size: 1.5rem; }
+.apex-prose h2 {
+  font-size: 1.15rem;
+  color: var(--color-primary);
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--color-border);
+}
+.apex-prose h3 { font-size: 1rem; }
+.apex-prose h4 { font-size: 0.9rem; color: var(--color-muted-foreground); }
+.apex-prose p { margin: 0.75em 0; color: oklch(0.92 0.005 240); }
+.apex-prose a { color: var(--color-primary); text-decoration: underline; text-underline-offset: 2px; }
+.apex-prose strong { color: var(--color-foreground); font-weight: 600; }
+.apex-prose em { color: oklch(0.85 0.02 240); }
+.apex-prose ul, .apex-prose ol { margin: 0.75em 0; padding-left: 1.5em; }
+.apex-prose li { margin: 0.3em 0; }
+.apex-prose ul li::marker { color: var(--color-primary); }
+.apex-prose ol li::marker { color: var(--color-primary); font-family: var(--font-mono); }
+.apex-prose blockquote {
+  border-left: 2px solid var(--color-primary);
+  padding-left: 1em;
+  margin: 1em 0;
+  color: var(--color-muted-foreground);
+  font-style: italic;
+}
+.apex-prose code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: oklch(0.22 0.015 240);
+  padding: 0.15em 0.4em;
+  border-radius: 4px;
+  color: var(--color-primary);
+}
+.apex-prose pre {
+  background: oklch(0.1 0.01 240) !important;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 1em !important;
+  margin: 1em 0;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.apex-prose pre code {
+  font-family: var(--font-mono);
+  background: transparent !important;
+  padding: 0 !important;
+  color: oklch(0.92 0.005 240);
+}
+.apex-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-size: 0.875rem;
+}
+.apex-prose th, .apex-prose td {
+  border: 1px solid var(--color-border);
+  padding: 0.5em 0.75em;
+  text-align: left;
+}
+.apex-prose th {
+  background: oklch(0.2 0.012 240);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-muted-foreground);
+}
+.apex-prose hr { border: 0; border-top: 1px solid var(--color-border); margin: 1.5em 0; }
+.apex-prose img { max-width: 100%; border-radius: 8px; margin: 1em 0; }
+
