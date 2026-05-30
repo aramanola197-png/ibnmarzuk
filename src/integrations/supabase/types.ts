@@ -14,7 +14,145 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      artifacts: {
+        Row: {
+          content_json: Json | null
+          content_md: string | null
+          created_at: string
+          id: string
+          kind: string
+          project_id: string
+          tab: string
+          title: string
+        }
+        Insert: {
+          content_json?: Json | null
+          content_md?: string | null
+          created_at?: string
+          id?: string
+          kind: string
+          project_id: string
+          tab: string
+          title: string
+        }
+        Update: {
+          content_json?: Json | null
+          content_md?: string | null
+          created_at?: string
+          id?: string
+          kind?: string
+          project_id?: string
+          tab?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "artifacts_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          avatar_url: string | null
+          created_at: string
+          display_name: string | null
+          id: string
+        }
+        Insert: {
+          avatar_url?: string | null
+          created_at?: string
+          display_name?: string | null
+          id: string
+        }
+        Update: {
+          avatar_url?: string | null
+          created_at?: string
+          display_name?: string | null
+          id?: string
+        }
+        Relationships: []
+      }
+      projects: {
+        Row: {
+          created_at: string
+          id: string
+          input_kind: Database["public"]["Enums"]["input_kind"]
+          input_payload: string
+          status: Database["public"]["Enums"]["project_status"]
+          title: string
+          type: Database["public"]["Enums"]["project_type"]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          input_kind?: Database["public"]["Enums"]["input_kind"]
+          input_payload: string
+          status?: Database["public"]["Enums"]["project_status"]
+          title: string
+          type?: Database["public"]["Enums"]["project_type"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          input_kind?: Database["public"]["Enums"]["input_kind"]
+          input_payload?: string
+          status?: Database["public"]["Enums"]["project_status"]
+          title?: string
+          type?: Database["public"]["Enums"]["project_type"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      runs: {
+        Row: {
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          id: string
+          project_id: string
+          stage: Database["public"]["Enums"]["run_stage"]
+          started_at: string | null
+          status: Database["public"]["Enums"]["project_status"]
+        }
+        Insert: {
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          project_id: string
+          stage: Database["public"]["Enums"]["run_stage"]
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["project_status"]
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          project_id?: string
+          stage?: Database["public"]["Enums"]["run_stage"]
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["project_status"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "runs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -23,7 +161,23 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      [_ in never]: never
+      input_kind: "text" | "url" | "pdf" | "docx" | "image" | "github" | "brief"
+      project_status: "pending" | "running" | "complete" | "failed"
+      project_type:
+        | "bounty"
+        | "hackathon"
+        | "client"
+        | "startup"
+        | "content"
+        | "code"
+        | "auto"
+      run_stage:
+        | "ingest"
+        | "research"
+        | "strategy"
+        | "code"
+        | "content"
+        | "audit"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +304,19 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      input_kind: ["text", "url", "pdf", "docx", "image", "github", "brief"],
+      project_status: ["pending", "running", "complete", "failed"],
+      project_type: [
+        "bounty",
+        "hackathon",
+        "client",
+        "startup",
+        "content",
+        "code",
+        "auto",
+      ],
+      run_stage: ["ingest", "research", "strategy", "code", "content", "audit"],
+    },
   },
 } as const
