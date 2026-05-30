@@ -1,102 +1,123 @@
-# APEX OS v1 — Build Plan
+# APEX OS v1.1 — Ingestion, Streaming & Rendering
 
-Position: **"Your AI Execution Team."** Users delegate work and receive execution-ready deliverables, not chat.
+Four focused upgrades to the existing workspace. No schema-breaking changes; everything builds on current `projects`/`runs`/`artifacts` tables.
 
-## Scope (v1)
+---
 
-Three engines only: **Research**, **Content**, **Code**. Design/Video/Autonomous deferred to v2–v4.
+## 1. Markdown Rendering & Artifact Viewers
 
-## Architecture
+**Goal:** Each output tab (Research, Strategy, Development, Content, Submission) renders as a clean, styled document with copy/download actions instead of raw text.
 
-- **Stack:** TanStack Start (existing), Tailwind, shadcn, Lovable Cloud (auth + DB + storage), Lovable AI Gateway (`google/gemini-3-flash-preview` default).
-- **Auth:** Email/password + Google (native). GitHub via Supabase dashboard toggle (user enables). Wallet Connect deferred — flag as "coming soon" in v1 to avoid scope creep.
-- **Persistence:** projects, runs, artifacts, uploads in Cloud DB; files in Cloud Storage.
+- Add `react-markdown` + `remark-gfm` + `rehype-highlight` (code blocks, tables, task lists).
+- Create `src/components/ArtifactViewer.tsx`:
+  - Header: artifact title, kind badge, "Copy markdown", "Download .md", "Download .json" buttons.
+  - Body: prose-styled markdown via Tailwind `prose` overrides matched to Carbon + Electric Mint theme (mono headings, mint links, dark code blocks).
+  - JSON-only artifacts (e.g. structured research data) get a collapsible JSON tree viewer fallback.
+- Replace the raw `<pre>` rendering in `src/routes/_authenticated/projects.$id.tsx` with `<ArtifactViewer>` per tab.
+- Empty states per tab ("Strategy will appear here once Research completes").
 
-## Routes
+---
 
-```text
-/                       Landing (public)
-/login                  Auth (email + Google + GitHub)
-/_authenticated/
-  app                   Command Center (new execution entry)
-  projects              Projects list (sidebar default)
-  projects/$id          Workspace (center + right sidebar + tabs)
-  assets                Saved Assets
-  settings
-```
+## 2. GitHub Repository Ingest
 
-Sidebar categories (filtered views of projects): Active, Bounties, Hackathons, Client Work, Content, Startup Ideas, Saved Assets.
+**Goal:** Paste a GitHub URL (or detect one in pasted text) and APEX pulls README + file tree + key source files as context.
 
-## Landing Page
+- Add `input_kind = 'github'` handling in `src/lib/projects.functions.ts`.
+- New server fn `ingestGithubRepo(url)`:
+  - Parse `github.com/{owner}/{repo}[/tree/{branch}]`.
+  - Use unauthenticated GitHub REST API:
+    - `GET /repos/{owner}/{repo}` → description, stars, language, default branch.
+    - `GET /repos/{owner}/{repo}/readme` → decoded README.
+    - `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1` → file tree (capped at 500 entries).
+    - Fetch up to ~15 key files (package.json, pyproject.toml, Cargo.toml, main entry points, top-level docs) capped at ~200KB total.
+  - Return a normalized ingest bundle `{ summary, readme, tree, files[] }` stored as the first `artifact` (kind=`ingest`, tab=`research`).
+- Command Center: auto-detect GitHub URLs in the textarea and show a "GitHub repo detected" chip; explicit "GitHub repo" tab in the input switcher.
+- Pipeline stages receive the ingest bundle as additional context for the AI prompt.
 
-Sections: Hero ("Your AI Execution Team" + "Start Executing" CTA), Features (3 engines), How It Works (Input → Analyze → Execute → Deliver), Use Cases (bounties, hackathons, client work, startups, content), Pricing (Free / Pro / Team — placeholder tiers), Testimonials, FAQ, Final CTA. Distinct route per major section is overkill for a marketing page — keep single `/` with anchor nav but give it strong head() SEO.
+**Deferred:** private repos / GitHub OAuth (v2), full source-bundle ZIP upload (covered by file upload below for `.zip` if user requests later).
 
-## Command Center (`/app`)
+---
 
-Top: **"What are we executing today?"** Multi-modal input:
-- Paste text / URL
-- Upload PDF, DOCX, image
-- GitHub repo URL
-- Project brief upload
+## 3. Streaming Execution Updates
 
-Below input: project type selector (Bounty / Hackathon / Client / Startup / Content / Code / Auto-detect). Submit → creates a Project row, navigates to `/projects/$id`.
+**Goal:** Right sidebar + active tab update live as each stage runs, instead of waiting for the whole pipeline.
 
-## Workspace (`/projects/$id`)
+- Enable Supabase Realtime on `runs` and `artifacts` tables (migration: `ALTER PUBLICATION supabase_realtime ADD TABLE ...`).
+- Refactor `executeProject` so each stage:
+  1. Inserts a `runs` row with `status='running'`, `started_at=now()`.
+  2. Calls AI with streaming (Lovable AI Gateway supports SSE via OpenAI-compatible `stream: true`).
+  3. Writes partial output to a draft artifact (UPSERT on `(project_id, tab, kind)` with `content_md` appended); finalizes on completion.
+  4. Updates `runs` row to `status='done'` with `finished_at`.
+- Client (`projects.$id.tsx`):
+  - Subscribe to `runs` channel filtered by `project_id` → drive right-sidebar pipeline states (pending → running → done/error) with timing.
+  - Subscribe to `artifacts` channel filtered by `project_id` → re-render `ArtifactViewer` content live; show a typing/pulse indicator on the currently-streaming tab.
+- Add a migration for an artifact uniqueness constraint to support UPSERT: `UNIQUE (project_id, tab, kind)`.
+- Add error surfacing: failed stage shows red state in sidebar with the `runs.error` message and a "Retry stage" button (calls a new `retryStage` server fn).
 
-Three-pane layout:
+---
 
-- **Left:** Sidebar (projects nav, persistent).
-- **Center:** Input recap + Output tabs (Research, Strategy, Design [locked v2], Development, Content, Submission). Each tab shows generated artifacts with copy/download/regenerate.
-- **Right:** Execution Status pipeline with live states (Pending / Running / Complete / Failed) for: Research, Strategy, Architecture, Content, Audit.
+## 4. PDF / DOCX / Image Upload Ingest
 
-## Execution Pipeline (server)
+**Goal:** Drop a PDF, DOCX, or image into the Command Center and APEX extracts text + structure as the input.
 
-`createServerFn` orchestrator per project:
-1. **Ingest** — parse input (URL fetch, PDF/DOCX parse, GitHub README fetch).
-2. **Research Engine** — market/competitor/opportunity analysis via AI Gateway, structured output (Zod).
-3. **Strategy** — positioning + winning approach.
-4. **Code Engine** — PRD, architecture, file tree, deployment plan.
-5. **Content Engine** — README, thread, article, docs, submission pitch.
-6. **Audit** — risk/quality pass.
+- **Storage:** Migration to create `uploads` bucket (private) + `uploads` table:
+  - `id`, `user_id`, `project_id` (nullable until project created), `path`, `mime`, `size`, `original_name`, `extracted_text`, `extracted_meta jsonb`, `created_at`.
+  - RLS: owner-only. Bucket policy: users can read/write under `{auth.uid()}/...`.
+- **Client upload** in Command Center:
+  - Dropzone (react-dropzone) accepting `.pdf`, `.docx`, `.png`, `.jpg`, `.webp`; max 20MB, 5 files per project.
+  - Upload directly to Supabase Storage from the browser; insert `uploads` row.
+  - Then call `createProject` with `input_kind='upload'` and `input_payload` referencing the upload IDs.
+- **Server extraction** (`extractUpload` server fn, runs as part of Ingest stage):
+  - PDF: use `unpdf` (pure-JS, Worker-compatible) to extract text per page.
+  - DOCX: use `mammoth` (Worker-compatible) → markdown.
+  - Images: send to `google/gemini-3-flash-preview` with vision input → description + extracted text (OCR).
+  - Write extracted text back to `uploads.extracted_text` and into the ingest artifact.
+- Pipeline prompts include extracted text as context alongside any pasted text.
 
-Each step writes an `artifact` row (type, tab, content, status). Right sidebar polls / subscribes to status. Use streaming where it improves UX (Research + Content tabs).
+**Validation:** reject >20MB files client-side; server re-validates `size` and `mime`.
 
-## Data Model
+---
 
-```text
-profiles(id, display_name, avatar_url)
-projects(id, user_id, title, type, input_kind, input_payload, status, created_at)
-runs(id, project_id, stage, status, started_at, finished_at, error)
-artifacts(id, project_id, tab, kind, title, content_md, content_json, created_at)
-uploads(id, project_id, storage_path, mime, size)
-```
+## Technical Notes
 
-RLS: owner-only on all tables. `user_roles` table + `has_role()` (admin role reserved, unused v1).
+**Files to add:**
+- `src/components/ArtifactViewer.tsx`
+- `src/components/UploadDropzone.tsx`
+- `src/lib/github.server.ts` + `src/lib/github.functions.ts`
+- `src/lib/uploads.server.ts` + `src/lib/uploads.functions.ts`
+- `src/lib/streaming.server.ts` (SSE helper around Lovable AI Gateway)
+- `src/hooks/useProjectRealtime.ts`
 
-## What's Deferred
+**Files to modify:**
+- `src/lib/projects.functions.ts` — streaming pipeline, ingest dispatch by `input_kind`.
+- `src/routes/_authenticated/app.tsx` — multi-modal input (text / GitHub / upload tabs).
+- `src/routes/_authenticated/projects.$id.tsx` — ArtifactViewer + realtime subscriptions.
+- `src/styles.css` — `.prose` overrides for Carbon + Electric Mint.
 
-- Wallet Connect auth (label "coming soon")
-- Design tab (locked, v2)
-- Video tab (v3)
-- Autonomous multi-agent + opportunity monitoring (v4)
-- Real payments / Stripe (pricing page is informational only)
+**Migrations (one combined):**
+1. `CREATE TABLE public.uploads (...)` + GRANTs + RLS.
+2. `INSERT INTO storage.buckets` for `uploads` (private) + storage policies scoped to `auth.uid()`.
+3. `ALTER TABLE artifacts ADD CONSTRAINT artifacts_unique_tab UNIQUE (project_id, tab, kind);`
+4. `ALTER PUBLICATION supabase_realtime ADD TABLE public.runs, public.artifacts;`
+5. `ALTER TABLE public.runs REPLICA IDENTITY FULL;` + same for `artifacts`.
+
+**Dependencies to add:** `react-markdown`, `remark-gfm`, `rehype-highlight`, `react-dropzone`, `unpdf`, `mammoth`.
+
+---
 
 ## Build Order
 
-1. Enable Lovable Cloud + auth (email + Google), profiles, RLS.
-2. Landing page (`/`) with full sections + SEO.
-3. `/login` with redirect-back.
-4. DB schema (projects, runs, artifacts, uploads) + storage bucket.
-5. App shell: sidebar + topbar under `_authenticated`.
-6. Command Center input (text/URL first; file uploads next).
-7. Workspace three-pane shell with tabs + status pipeline UI.
-8. Execution server fns: Research → Strategy → Code → Content → Audit, streaming Research as proof of life.
-9. Artifact rendering (markdown, copy, download, regenerate).
-10. Projects list + sidebar filtering.
+1. Migration (uploads table, storage bucket, realtime, unique constraint).
+2. ArtifactViewer + markdown styles → swap into workspace.
+3. Streaming pipeline refactor + realtime hook → live updates working end-to-end with existing text input.
+4. GitHub ingest (server fn + Command Center detection).
+5. Upload ingest (dropzone, storage, extraction).
+6. Polish: per-tab empty states, retry stage button, streaming indicators.
+
+---
 
 ## Open Questions
 
-1. **Wallet Connect** in v1 or defer? (I recommend defer; large scope for low v1 value.)
-2. **Pricing tiers** — do you want real Stripe checkout in v1 or a "Join waitlist" CTA on pricing?
-3. **GitHub repo ingest depth** — README + file tree only, or full code analysis (slower, more credits)?
-4. **Default project type** when user just pastes text — auto-detect via AI, or force them to pick?
+1. **GitHub depth:** OK with unauthenticated API (60 req/hour per IP, public repos only) for v1, or want me to add a `GITHUB_TOKEN` secret now for higher limits + private repo support later?
+2. **Streaming UX:** prefer token-by-token streaming (more "alive", more re-renders) or stage-by-stage updates (cheaper, smoother)?
+3. **Uploads in v1:** keep at 5 files / 20MB each, or different limits?

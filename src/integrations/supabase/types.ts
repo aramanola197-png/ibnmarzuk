@@ -153,6 +153,45 @@ export type Database = {
           },
         ]
       }
+      uploads: {
+        Row: {
+          created_at: string
+          extracted_meta: Json | null
+          extracted_text: string | null
+          id: string
+          mime: string
+          original_name: string
+          path: string
+          project_id: string | null
+          size: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          extracted_meta?: Json | null
+          extracted_text?: string | null
+          id?: string
+          mime: string
+          original_name: string
+          path: string
+          project_id?: string | null
+          size: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          extracted_meta?: Json | null
+          extracted_text?: string | null
+          id?: string
+          mime?: string
+          original_name?: string
+          path?: string
+          project_id?: string | null
+          size?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -161,7 +200,15 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      input_kind: "text" | "url" | "pdf" | "docx" | "image" | "github" | "brief"
+      input_kind:
+        | "text"
+        | "url"
+        | "pdf"
+        | "docx"
+        | "image"
+        | "github"
+        | "brief"
+        | "upload"
       project_status: "pending" | "running" | "complete" | "failed"
       project_type:
         | "bounty"
@@ -305,7 +352,16 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      input_kind: ["text", "url", "pdf", "docx", "image", "github", "brief"],
+      input_kind: [
+        "text",
+        "url",
+        "pdf",
+        "docx",
+        "image",
+        "github",
+        "brief",
+        "upload",
+      ],
       project_status: ["pending", "running", "complete", "failed"],
       project_type: [
         "bounty",

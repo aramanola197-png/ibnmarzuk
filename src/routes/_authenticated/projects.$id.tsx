@@ -1,12 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
+import { useCallback } from "react";
 import { getProject, executeProject } from "@/lib/projects.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ArrowLeft, CheckCircle2, Circle, Copy, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { ArtifactViewer } from "@/components/ArtifactViewer";
+import { useProjectRealtime } from "@/hooks/useProjectRealtime";
+import { ArrowLeft, CheckCircle2, Circle, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/projects/$id")({
@@ -15,12 +18,12 @@ export const Route = createFileRoute("/_authenticated/projects/$id")({
 });
 
 const STAGES = [
-  { id: "ingest", label: "Ingest" },
-  { id: "research", label: "Research" },
-  { id: "strategy", label: "Strategy" },
-  { id: "code", label: "Architecture" },
-  { id: "content", label: "Content" },
-  { id: "audit", label: "Audit" },
+  { id: "ingest", label: "Ingest", tab: "Research" },
+  { id: "research", label: "Research", tab: "Research" },
+  { id: "strategy", label: "Strategy", tab: "Strategy" },
+  { id: "code", label: "Architecture", tab: "Development" },
+  { id: "content", label: "Content", tab: "Content" },
+  { id: "audit", label: "Audit", tab: "Submission" },
 ] as const;
 
 const TABS = ["Research", "Strategy", "Development", "Content", "Submission"] as const;
@@ -33,11 +36,12 @@ function Workspace() {
   const { data, refetch, isLoading } = useQuery({
     queryKey: ["project", id],
     queryFn: () => fetchProject({ data: { id } }),
-    refetchInterval: (q) => {
-      const s = q.state.data?.project?.status;
-      return s === "running" || s === "pending" ? 2500 : false;
-    },
   });
+
+  const onChange = useCallback(() => {
+    refetch();
+  }, [refetch]);
+  useProjectRealtime(id, onChange);
 
   const project = data?.project;
   const runs = data?.runs ?? [];
@@ -45,6 +49,8 @@ function Workspace() {
 
   const getStageStatus = (stage: string) =>
     runs.find((r) => r.stage === stage)?.status ?? "pending";
+  const getStageError = (stage: string) =>
+    runs.find((r) => r.stage === stage)?.error ?? null;
 
   if (isLoading) {
     return <div className="p-8 text-muted-foreground font-mono text-sm">Loading workspace…</div>;
@@ -53,12 +59,11 @@ function Workspace() {
     return <div className="p-8 text-muted-foreground">Project not found.</div>;
   }
 
-  const rerun = async () => {
+  const rerun = () => {
     toast.message("Re-executing pipeline…");
-    runExecute({ data: { id } })
-      .then(() => refetch())
-      .catch((e) => toast.error(e instanceof Error ? e.message : "Failed"));
-    setTimeout(() => refetch(), 800);
+    runExecute({ data: { id } }).catch((e) =>
+      toast.error(e instanceof Error ? e.message : "Failed"),
+    );
   };
 
   return (
@@ -73,6 +78,7 @@ function Workspace() {
             <div className="min-w-0">
               <div className="flex items-center gap-2 mb-1.5">
                 <Badge variant="outline" className="font-mono text-[10px] uppercase">{project.type}</Badge>
+                <Badge variant="outline" className="font-mono text-[10px] uppercase">{project.input_kind}</Badge>
                 <StatusBadge status={project.status} />
               </div>
               <h1 className="text-xl font-semibold truncate">{project.title}</h1>
@@ -90,27 +96,50 @@ function Workspace() {
 
         <Tabs defaultValue="Research" className="p-6">
           <TabsList className="bg-card border border-border">
-            {TABS.map((t) => (
-              <TabsTrigger key={t} value={t}>{t}</TabsTrigger>
-            ))}
+            {TABS.map((t) => {
+              const tabStages = STAGES.filter((s) => s.tab === t);
+              const running = tabStages.some((s) => getStageStatus(s.id) === "running");
+              return (
+                <TabsTrigger key={t} value={t}>
+                  <span className="flex items-center gap-1.5">
+                    {running && <Loader2 className="size-3 animate-spin text-primary" />}
+                    {t}
+                  </span>
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
           {TABS.map((tab) => {
             const items = artifacts.filter((a) => a.tab === tab);
+            const tabStages = STAGES.filter((s) => s.tab === tab);
+            const isRunning = tabStages.some((s) => getStageStatus(s.id) === "running");
             return (
               <TabsContent key={tab} value={tab} className="mt-6">
                 {items.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border p-12 text-center">
                     <div className="font-mono text-xs text-muted-foreground">
-                      {project.status === "running" || project.status === "pending"
+                      {isRunning
+                        ? `// generating ${tab.toLowerCase()}…`
+                        : project.status === "running" || project.status === "pending"
                         ? `// awaiting ${tab.toLowerCase()} output…`
                         : `// no ${tab.toLowerCase()} artifact yet`}
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {items.map((a) => (
-                      <ArtifactCard key={a.id} title={a.title} content={a.content_md ?? ""} />
-                    ))}
+                    {items.map((a) => {
+                      const streaming = isRunning && (!a.content_md || a.content_md.length < 100);
+                      const isStillStreaming = isRunning && tabStages.some((s) => getStageStatus(s.id) === "running");
+                      return (
+                        <ArtifactViewer
+                          key={a.id}
+                          title={a.title}
+                          kind={a.kind}
+                          content={a.content_md ?? ""}
+                          streaming={streaming || isStillStreaming}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </TabsContent>
@@ -126,13 +155,19 @@ function Workspace() {
           <ul className="space-y-1.5">
             {STAGES.map((s) => {
               const status = getStageStatus(s.id);
+              const err = getStageError(s.id);
               return (
-                <li key={s.id} className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <StageIcon status={status} />
-                    <span className="text-sm">{s.label}</span>
+                <li key={s.id} className="rounded-lg border border-border bg-background px-3 py-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <StageIcon status={status} />
+                      <span className="text-sm">{s.label}</span>
+                    </div>
+                    <span className="font-mono text-[10px] uppercase text-muted-foreground">{status}</span>
                   </div>
-                  <span className="font-mono text-[10px] uppercase text-muted-foreground">{status}</span>
+                  {status === "failed" && err && (
+                    <p className="mt-2 text-[11px] text-destructive font-mono line-clamp-3">{err}</p>
+                  )}
                 </li>
               );
             })}
@@ -157,27 +192,4 @@ function StatusBadge({ status }: { status: string }) {
     : status === "failed" ? "bg-destructive/15 text-destructive border-destructive/30"
     : "bg-muted text-muted-foreground";
   return <Badge className={`font-mono text-[10px] uppercase border ${cls}`}>{status}</Badge>;
-}
-
-function ArtifactCard({ title, content }: { title: string; content: string }) {
-  return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden">
-      <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-background/50">
-        <h3 className="font-semibold text-sm">{title}</h3>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            navigator.clipboard.writeText(content);
-            toast.success("Copied to clipboard");
-          }}
-        >
-          <Copy className="size-3.5 mr-1.5" /> Copy
-        </Button>
-      </div>
-      <pre className="p-5 text-sm whitespace-pre-wrap font-sans leading-relaxed text-foreground/90 max-h-[600px] overflow-auto">
-        {content}
-      </pre>
-    </div>
-  );
 }

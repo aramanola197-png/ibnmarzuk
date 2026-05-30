@@ -1,0 +1,1 @@
+ALTER TYPE input_kind ADD VALUE IF NOT EXISTS 'upload';

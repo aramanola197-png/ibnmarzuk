@@ -1,13 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { chatComplete } from "./ai-gateway.server";
+import { chatStream } from "./ai-gateway.server";
+import { fetchGithubBundle, bundleToMarkdown, parseGithubUrl } from "./github.server";
 
 const CreateInput = z.object({
   title: z.string().min(1).max(200).optional(),
   type: z.enum(["bounty", "hackathon", "client", "startup", "content", "code", "auto"]).default("auto"),
-  input_kind: z.enum(["text", "url", "pdf", "docx", "image", "github", "brief"]).default("text"),
+  input_kind: z.enum(["text", "url", "pdf", "docx", "image", "github", "brief", "upload"]).default("text"),
   input_payload: z.string().min(1).max(20000),
+  upload_ids: z.array(z.string().uuid()).max(5).optional(),
 });
 
 export const createProject = createServerFn({ method: "POST" })
@@ -29,6 +31,15 @@ export const createProject = createServerFn({ method: "POST" })
       .select()
       .single();
     if (error) throw new Error(error.message);
+
+    // Link uploads to project
+    if (data.upload_ids?.length) {
+      await supabase
+        .from("uploads")
+        .update({ project_id: project.id })
+        .in("id", data.upload_ids)
+        .eq("user_id", userId);
+    }
     return { id: project.id };
   });
 
@@ -112,7 +123,7 @@ export const executeProject = createServerFn({ method: "POST" })
       .single();
     if (error || !project) throw new Error(error?.message ?? "Project not found");
 
-    // mark project running, seed runs
+    // Reset
     await supabase.from("projects").update({ status: "running" }).eq("id", project.id);
     await supabase.from("runs").delete().eq("project_id", project.id);
     await supabase.from("artifacts").delete().eq("project_id", project.id);
@@ -120,32 +131,125 @@ export const executeProject = createServerFn({ method: "POST" })
       STAGES.map((s) => ({ project_id: project.id, stage: s, status: "pending" as const })),
     );
 
-    const ctx = `Project type: ${project.type}\nInput kind: ${project.input_kind}\nInput:\n${project.input_payload}`;
+    // --- INGEST ---
+    await supabase.from("runs").update({
+      status: "running", started_at: new Date().toISOString(),
+    }).eq("project_id", project.id).eq("stage", "ingest");
 
-    // Ingest is synthetic (we already have the input)
-    await supabase.from("runs").update({ status: "complete", started_at: new Date().toISOString(), finished_at: new Date().toISOString() }).eq("project_id", project.id).eq("stage", "ingest");
+    let ingestContext = `Input:\n${project.input_payload}`;
+    let ingestMd = `# Ingest\n\n**Type:** ${project.type} · **Source:** ${project.input_kind}\n\n## Raw Input\n\n${project.input_payload}\n`;
 
+    try {
+      // GitHub ingest
+      if (project.input_kind === "github" || parseGithubUrl(project.input_payload)) {
+        const url = parseGithubUrl(project.input_payload) ? project.input_payload : "";
+        if (url) {
+          const bundle = await fetchGithubBundle(url);
+          const md = bundleToMarkdown(bundle);
+          ingestMd = md;
+          ingestContext = `GitHub repo ${bundle.owner}/${bundle.repo} (${bundle.language}, ${bundle.stars}★)\n\nDescription: ${bundle.description ?? "n/a"}\n\nREADME:\n${bundle.readme.slice(0, 8000)}\n\nFile tree (first 60):\n${bundle.tree.slice(0, 60).join("\n")}\n\nKey files:\n${bundle.files
+            .map((f) => `--- ${f.path} ---\n${f.content.slice(0, 3000)}`)
+            .join("\n\n")}`;
+        }
+      }
+
+      // Upload ingest
+      const { data: uploads } = await supabase
+        .from("uploads")
+        .select("original_name,mime,extracted_text")
+        .eq("project_id", project.id);
+      if (uploads && uploads.length) {
+        const uploadSections = uploads
+          .map(
+            (u) =>
+              `### \`${u.original_name}\` (${u.mime})\n\n${(u.extracted_text ?? "").slice(0, 8000) || "_no text extracted_"}`,
+          )
+          .join("\n\n");
+        ingestMd += `\n\n## Uploaded Documents\n\n${uploadSections}`;
+        ingestContext += `\n\nUploaded documents:\n${uploads
+          .map((u) => `--- ${u.original_name} ---\n${(u.extracted_text ?? "").slice(0, 6000)}`)
+          .join("\n\n")}`;
+      }
+
+      await supabase.from("artifacts").upsert({
+        project_id: project.id,
+        tab: "Research",
+        kind: "ingest",
+        title: "Source Ingest",
+        content_md: ingestMd,
+      }, { onConflict: "project_id,tab,kind" });
+
+      await supabase.from("runs").update({
+        status: "complete", finished_at: new Date().toISOString(),
+      }).eq("project_id", project.id).eq("stage", "ingest");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await supabase.from("runs").update({
+        status: "failed", finished_at: new Date().toISOString(), error: msg,
+      }).eq("project_id", project.id).eq("stage", "ingest");
+      await supabase.from("projects").update({ status: "failed" }).eq("id", project.id);
+      return { ok: false, error: msg };
+    }
+
+    const baseCtx = `Project type: ${project.type}\n\n${ingestContext}`;
+
+    // --- AI STAGES (streaming) ---
     for (const stage of STAGES.filter((s) => s !== "ingest") as Exclude<Stage, "ingest">[]) {
-      await supabase.from("runs").update({ status: "running", started_at: new Date().toISOString() }).eq("project_id", project.id).eq("stage", stage);
+      await supabase.from("runs").update({
+        status: "running", started_at: new Date().toISOString(),
+      }).eq("project_id", project.id).eq("stage", stage);
+
       try {
         const spec = STAGE_PROMPTS[stage];
-        const content = await chatComplete({
-          messages: [
-            { role: "system", content: spec.system },
-            { role: "user", content: ctx },
-          ],
-        });
-        await supabase.from("artifacts").insert({
+
+        // Seed empty artifact for streaming target
+        await supabase.from("artifacts").upsert({
           project_id: project.id,
           tab: spec.tab,
           kind: spec.kind,
           title: spec.title,
-          content_md: content,
+          content_md: "",
+        }, { onConflict: "project_id,tab,kind" });
+
+        let lastWrite = 0;
+        let lastLen = 0;
+        const content = await chatStream({
+          messages: [
+            { role: "system", content: spec.system },
+            { role: "user", content: baseCtx },
+          ],
+          onDelta: async (_chunk, full) => {
+            const now = Date.now();
+            // Throttle: write every ~500ms or every ~200 chars
+            if (now - lastWrite > 500 || full.length - lastLen > 200) {
+              lastWrite = now;
+              lastLen = full.length;
+              await supabase
+                .from("artifacts")
+                .update({ content_md: full })
+                .eq("project_id", project.id)
+                .eq("tab", spec.tab)
+                .eq("kind", spec.kind);
+            }
+          },
         });
-        await supabase.from("runs").update({ status: "complete", finished_at: new Date().toISOString() }).eq("project_id", project.id).eq("stage", stage);
+
+        // Final write
+        await supabase
+          .from("artifacts")
+          .update({ content_md: content })
+          .eq("project_id", project.id)
+          .eq("tab", spec.tab)
+          .eq("kind", spec.kind);
+
+        await supabase.from("runs").update({
+          status: "complete", finished_at: new Date().toISOString(),
+        }).eq("project_id", project.id).eq("stage", stage);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        await supabase.from("runs").update({ status: "failed", finished_at: new Date().toISOString(), error: msg }).eq("project_id", project.id).eq("stage", stage);
+        await supabase.from("runs").update({
+          status: "failed", finished_at: new Date().toISOString(), error: msg,
+        }).eq("project_id", project.id).eq("stage", stage);
         await supabase.from("projects").update({ status: "failed" }).eq("id", project.id);
         return { ok: false, error: msg };
       }
