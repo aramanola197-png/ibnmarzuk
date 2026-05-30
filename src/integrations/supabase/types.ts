@@ -153,6 +153,45 @@ export type Database = {
           },
         ]
       }
+      uploads: {
+        Row: {
+          created_at: string
+          extracted_meta: Json | null
+          extracted_text: string | null
+          id: string
+          mime: string
+          original_name: string
+          path: string
+          project_id: string | null
+          size: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          extracted_meta?: Json | null
+          extracted_text?: string | null
+          id?: string
+          mime: string
+          original_name: string
+          path: string
+          project_id?: string | null
+          size: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          extracted_meta?: Json | null
+          extracted_text?: string | null
+          id?: string
+          mime?: string
+          original_name?: string
+          path?: string
+          project_id?: string | null
+          size?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
