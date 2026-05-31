@@ -49,10 +49,10 @@ export const refreshOpportunities = createServerFn({ method: "POST" })
       title: d.title.slice(0, 300),
       url: d.url,
       description: d.description?.slice(0, 4000) ?? null,
-      reward_usd: d.reward_usd,
+      reward_usd: d.reward_usd ?? null,
       deadline: d.deadline ? new Date(d.deadline).toISOString() : null,
-      difficulty: d.difficulty,
-      raw: d.raw as object,
+      difficulty: d.difficulty ?? null,
+      raw: JSON.parse(JSON.stringify(d.raw ?? null)) as never,
     }));
 
     const { error: upErr } = await supabase
