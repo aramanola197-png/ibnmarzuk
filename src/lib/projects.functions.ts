@@ -123,6 +123,44 @@ export const executeProject = createServerFn({ method: "POST" })
       .single();
     if (error || !project) throw new Error(error?.message ?? "Project not found");
 
+    // Snapshot existing artifacts into version history before clearing
+    const { data: existing } = await supabase
+      .from("artifacts")
+      .select("project_id,tab,kind,title,content_md,content_json")
+      .eq("project_id", project.id);
+    if (existing && existing.length) {
+      // Determine next version per (tab,kind)
+      const { data: maxRows } = await supabase
+        .from("artifact_versions")
+        .select("tab,kind,version")
+        .eq("project_id", project.id);
+      const nextV = new Map<string, number>();
+      (maxRows ?? []).forEach((r) => {
+        const k = `${r.tab}::${r.kind}`;
+        nextV.set(k, Math.max(nextV.get(k) ?? 0, r.version));
+      });
+      const snapshots = existing
+        .filter((a) => (a.content_md && a.content_md.trim().length > 0) || a.content_json)
+        .map((a) => {
+          const k = `${a.tab}::${a.kind}`;
+          const v = (nextV.get(k) ?? 0) + 1;
+          nextV.set(k, v);
+          return {
+            project_id: a.project_id,
+            tab: a.tab,
+            kind: a.kind,
+            title: a.title,
+            content_md: a.content_md,
+            content_json: a.content_json,
+            version: v,
+            source: "re-execute",
+          };
+        });
+      if (snapshots.length) {
+        await supabase.from("artifact_versions").insert(snapshots);
+      }
+    }
+
     // Reset
     await supabase.from("projects").update({ status: "running" }).eq("id", project.id);
     await supabase.from("runs").delete().eq("project_id", project.id);
@@ -130,6 +168,7 @@ export const executeProject = createServerFn({ method: "POST" })
     await supabase.from("runs").insert(
       STAGES.map((s) => ({ project_id: project.id, stage: s, status: "pending" as const })),
     );
+
 
     // --- INGEST ---
     await supabase.from("runs").update({
