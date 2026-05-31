@@ -139,6 +139,15 @@ function Workspace() {
                           kind={a.kind}
                           content={a.content_md ?? ""}
                           streaming={streaming || isStillStreaming}
+                          history={
+                            <ArtifactHistory
+                              tab={a.tab}
+                              kind={a.kind}
+                              currentContent={a.content_md ?? ""}
+                              versions={versions}
+                              onRestored={refetch}
+                            />
+                          }
                         />
                       );
                     })}
