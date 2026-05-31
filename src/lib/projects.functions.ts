@@ -382,5 +382,38 @@ export const executeProject = createServerFn({ method: "POST" })
     }
 
     await supabase.from("projects").update({ status: "complete" }).eq("id", project.id);
+
+    // Auto-capture project summary into Memory Engine (best-effort)
+    try {
+      const { data: arts } = await supabase
+        .from("artifacts")
+        .select("tab,title,content_md")
+        .eq("project_id", project.id);
+      const ctx = (arts ?? [])
+        .map((a) => `### ${a.tab} / ${a.title}\n\n${(a.content_md ?? "").slice(0, 1500)}`)
+        .join("\n\n");
+      const summary = await chatStream({
+        messages: [
+          {
+            role: "system",
+            content:
+              "Compact this APEX OS execution into a durable memory entry. Output Markdown with: ## What it was, ## Decisions, ## Reusable assets, ## Lessons, ## Status. <=220 words.",
+          },
+          { role: "user", content: `Project: ${project.title} (${project.type})\nInput: ${project.input_payload.slice(0, 800)}\n\n${ctx.slice(0, 10000)}` },
+        ],
+        onDelta: () => {},
+      });
+      await supabase.from("memories").insert({
+        user_id: project.user_id,
+        kind: "project_summary",
+        title: project.title.slice(0, 200),
+        content: summary,
+        tags: [project.type, project.input_kind],
+        source_project_id: project.id,
+      });
+    } catch {
+      // non-fatal
+    }
+
     return { ok: true };
   });

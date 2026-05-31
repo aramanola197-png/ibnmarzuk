@@ -16,7 +16,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { Activity, Briefcase, Code2, FileText, Folder, Lightbulb, LogOut, Plus, Save, Sparkles, Trophy, Zap } from "lucide-react";
+import { Activity, Brain, Briefcase, Code2, Compass, FileText, Folder, Lightbulb, LogOut, Plus, Save, Sparkles, Target, Trophy, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -58,6 +58,9 @@ function AppSidebar() {
 
   const nav = [
     { title: "New Execution", url: "/app", icon: Plus, primary: true },
+    { title: "Copilot", url: "/copilot", icon: Compass },
+    { title: "Opportunities", url: "/opportunities", icon: Target },
+    { title: "Memory", url: "/memory", icon: Brain },
     { title: "All Projects", url: "/projects", icon: Folder },
   ];
   const categories = [

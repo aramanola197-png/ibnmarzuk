@@ -94,6 +94,108 @@ export type Database = {
           },
         ]
       }
+      memories: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          kind: string
+          pinned: boolean
+          source_project_id: string | null
+          tags: string[] | null
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          kind: string
+          pinned?: boolean
+          source_project_id?: string | null
+          tags?: string[] | null
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          pinned?: boolean
+          source_project_id?: string | null
+          tags?: string[] | null
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      opportunities: {
+        Row: {
+          created_at: string
+          deadline: string | null
+          description: string | null
+          difficulty: string | null
+          external_id: string
+          id: string
+          kind: string
+          project_id: string | null
+          raw: Json | null
+          reward_usd: number | null
+          score: number | null
+          score_reason: string | null
+          source: string
+          status: string
+          title: string
+          updated_at: string
+          url: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          deadline?: string | null
+          description?: string | null
+          difficulty?: string | null
+          external_id: string
+          id?: string
+          kind?: string
+          project_id?: string | null
+          raw?: Json | null
+          reward_usd?: number | null
+          score?: number | null
+          score_reason?: string | null
+          source: string
+          status?: string
+          title: string
+          updated_at?: string
+          url: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          deadline?: string | null
+          description?: string | null
+          difficulty?: string | null
+          external_id?: string
+          id?: string
+          kind?: string
+          project_id?: string | null
+          raw?: Json | null
+          reward_usd?: number | null
+          score?: number | null
+          score_reason?: string | null
+          source?: string
+          status?: string
+          title?: string
+          updated_at?: string
+          url?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
