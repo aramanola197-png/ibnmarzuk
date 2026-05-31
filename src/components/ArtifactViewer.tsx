@@ -12,9 +12,10 @@ interface Props {
   kind: string;
   content: string;
   streaming?: boolean;
+  history?: React.ReactNode;
 }
 
-export function ArtifactViewer({ title, kind, content, streaming }: Props) {
+export function ArtifactViewer({ title, kind, content, streaming, history }: Props) {
   const copy = async () => {
     await navigator.clipboard.writeText(content);
     toast.success("Copied markdown");
