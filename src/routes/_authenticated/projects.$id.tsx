@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ArtifactViewer } from "@/components/ArtifactViewer";
+import { ArtifactHistory } from "@/components/ArtifactHistory";
 import { useProjectRealtime } from "@/hooks/useProjectRealtime";
 import { ArrowLeft, CheckCircle2, Circle, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -46,6 +47,7 @@ function Workspace() {
   const project = data?.project;
   const runs = data?.runs ?? [];
   const artifacts = data?.artifacts ?? [];
+  const versions = data?.versions ?? [];
 
   const getStageStatus = (stage: string) =>
     runs.find((r) => r.stage === stage)?.status ?? "pending";
@@ -137,6 +139,15 @@ function Workspace() {
                           kind={a.kind}
                           content={a.content_md ?? ""}
                           streaming={streaming || isStillStreaming}
+                          history={
+                            <ArtifactHistory
+                              tab={a.tab}
+                              kind={a.kind}
+                              currentContent={a.content_md ?? ""}
+                              versions={versions}
+                              onRestored={refetch}
+                            />
+                          }
                         />
                       );
                     })}

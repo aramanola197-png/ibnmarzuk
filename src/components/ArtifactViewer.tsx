@@ -12,9 +12,10 @@ interface Props {
   kind: string;
   content: string;
   streaming?: boolean;
+  history?: React.ReactNode;
 }
 
-export function ArtifactViewer({ title, kind, content, streaming }: Props) {
+export function ArtifactViewer({ title, kind, content, streaming, history }: Props) {
   const copy = async () => {
     await navigator.clipboard.writeText(content);
     toast.success("Copied markdown");
@@ -41,6 +42,7 @@ export function ArtifactViewer({ title, kind, content, streaming }: Props) {
           <Badge variant="outline" className="font-mono text-[10px] uppercase shrink-0">{kind}</Badge>
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          {history}
           <Button variant="ghost" size="sm" onClick={copy}>
             <Copy className="size-3.5 mr-1.5" /> Copy
           </Button>

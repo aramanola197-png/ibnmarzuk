@@ -61,13 +61,100 @@ export const getProject = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase } = context;
-    const [{ data: project, error: pErr }, { data: runs }, { data: artifacts }] = await Promise.all([
+    const [
+      { data: project, error: pErr },
+      { data: runs },
+      { data: artifacts },
+      { data: versions },
+    ] = await Promise.all([
       supabase.from("projects").select("*").eq("id", data.id).single(),
       supabase.from("runs").select("*").eq("project_id", data.id).order("created_at"),
       supabase.from("artifacts").select("*").eq("project_id", data.id).order("created_at"),
+      supabase
+        .from("artifact_versions")
+        .select("id,tab,kind,title,version,source,created_at")
+        .eq("project_id", data.id)
+        .order("version", { ascending: false }),
     ]);
     if (pErr) throw new Error(pErr.message);
-    return { project, runs: runs ?? [], artifacts: artifacts ?? [] };
+    return {
+      project,
+      runs: runs ?? [],
+      artifacts: artifacts ?? [],
+      versions: versions ?? [],
+    };
+  });
+
+export const getArtifactVersion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: row, error } = await supabase
+      .from("artifact_versions")
+      .select("*")
+      .eq("id", data.id)
+      .single();
+    if (error) throw new Error(error.message);
+    return row;
+  });
+
+export const restoreArtifactVersion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ version_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: version, error: vErr } = await supabase
+      .from("artifact_versions")
+      .select("*")
+      .eq("id", data.version_id)
+      .single();
+    if (vErr || !version) throw new Error(vErr?.message ?? "Version not found");
+
+    const { data: current } = await supabase
+      .from("artifacts")
+      .select("project_id,tab,kind,title,content_md,content_json")
+      .eq("project_id", version.project_id)
+      .eq("tab", version.tab)
+      .eq("kind", version.kind)
+      .maybeSingle();
+
+    const { data: maxRows } = await supabase
+      .from("artifact_versions")
+      .select("version")
+      .eq("project_id", version.project_id)
+      .eq("tab", version.tab)
+      .eq("kind", version.kind)
+      .order("version", { ascending: false })
+      .limit(1);
+    const nextV = ((maxRows?.[0]?.version ?? 0) as number) + 1;
+
+    if (current && ((current.content_md && current.content_md.trim().length > 0) || current.content_json)) {
+      await supabase.from("artifact_versions").insert({
+        project_id: current.project_id,
+        tab: current.tab,
+        kind: current.kind,
+        title: current.title,
+        content_md: current.content_md,
+        content_json: current.content_json,
+        version: nextV,
+        source: "pre-restore",
+      });
+    }
+
+    await supabase.from("artifacts").upsert(
+      {
+        project_id: version.project_id,
+        tab: version.tab,
+        kind: version.kind,
+        title: version.title,
+        content_md: version.content_md,
+        content_json: version.content_json,
+      },
+      { onConflict: "project_id,tab,kind" },
+    );
+
+    return { ok: true };
   });
 
 const STAGES = ["ingest", "research", "strategy", "code", "content", "audit"] as const;
@@ -123,6 +210,44 @@ export const executeProject = createServerFn({ method: "POST" })
       .single();
     if (error || !project) throw new Error(error?.message ?? "Project not found");
 
+    // Snapshot existing artifacts into version history before clearing
+    const { data: existing } = await supabase
+      .from("artifacts")
+      .select("project_id,tab,kind,title,content_md,content_json")
+      .eq("project_id", project.id);
+    if (existing && existing.length) {
+      // Determine next version per (tab,kind)
+      const { data: maxRows } = await supabase
+        .from("artifact_versions")
+        .select("tab,kind,version")
+        .eq("project_id", project.id);
+      const nextV = new Map<string, number>();
+      (maxRows ?? []).forEach((r) => {
+        const k = `${r.tab}::${r.kind}`;
+        nextV.set(k, Math.max(nextV.get(k) ?? 0, r.version));
+      });
+      const snapshots = existing
+        .filter((a) => (a.content_md && a.content_md.trim().length > 0) || a.content_json)
+        .map((a) => {
+          const k = `${a.tab}::${a.kind}`;
+          const v = (nextV.get(k) ?? 0) + 1;
+          nextV.set(k, v);
+          return {
+            project_id: a.project_id,
+            tab: a.tab,
+            kind: a.kind,
+            title: a.title,
+            content_md: a.content_md,
+            content_json: a.content_json,
+            version: v,
+            source: "re-execute",
+          };
+        });
+      if (snapshots.length) {
+        await supabase.from("artifact_versions").insert(snapshots);
+      }
+    }
+
     // Reset
     await supabase.from("projects").update({ status: "running" }).eq("id", project.id);
     await supabase.from("runs").delete().eq("project_id", project.id);
@@ -130,6 +255,7 @@ export const executeProject = createServerFn({ method: "POST" })
     await supabase.from("runs").insert(
       STAGES.map((s) => ({ project_id: project.id, stage: s, status: "pending" as const })),
     );
+
 
     // --- INGEST ---
     await supabase.from("runs").update({

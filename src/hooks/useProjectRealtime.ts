@@ -13,6 +13,11 @@ export function useProjectRealtime(projectId: string | undefined, onChange: () =
       )
       .on(
         "postgres_changes",
+        { event: "*", schema: "public", table: "artifact_versions", filter: `project_id=eq.${projectId}` },
+        () => onChange(),
+      )
+      .on(
+        "postgres_changes",
         { event: "*", schema: "public", table: "artifacts", filter: `project_id=eq.${projectId}` },
         () => onChange(),
       )

@@ -14,6 +14,45 @@ export type Database = {
   }
   public: {
     Tables: {
+      artifact_versions: {
+        Row: {
+          content_json: Json | null
+          content_md: string | null
+          created_at: string
+          id: string
+          kind: string
+          project_id: string
+          source: string | null
+          tab: string
+          title: string
+          version: number
+        }
+        Insert: {
+          content_json?: Json | null
+          content_md?: string | null
+          created_at?: string
+          id?: string
+          kind: string
+          project_id: string
+          source?: string | null
+          tab: string
+          title: string
+          version: number
+        }
+        Update: {
+          content_json?: Json | null
+          content_md?: string | null
+          created_at?: string
+          id?: string
+          kind?: string
+          project_id?: string
+          source?: string | null
+          tab?: string
+          title?: string
+          version?: number
+        }
+        Relationships: []
+      }
       artifacts: {
         Row: {
           content_json: Json | null
