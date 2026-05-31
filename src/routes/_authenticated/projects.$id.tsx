@@ -47,6 +47,7 @@ function Workspace() {
   const project = data?.project;
   const runs = data?.runs ?? [];
   const artifacts = data?.artifacts ?? [];
+  const versions = data?.versions ?? [];
 
   const getStageStatus = (stage: string) =>
     runs.find((r) => r.stage === stage)?.status ?? "pending";
