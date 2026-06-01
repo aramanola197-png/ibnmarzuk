@@ -1,12 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { chatStream } from "./ai-gateway.server";
+import { chatStream, chatComplete } from "./ai-gateway.server";
 import { fetchGithubBundle, bundleToMarkdown, parseGithubUrl } from "./github.server";
+import { STAGE_AGENT } from "./agents";
 
 const CreateInput = z.object({
   title: z.string().min(1).max(200).optional(),
   type: z.enum(["bounty", "hackathon", "client", "startup", "content", "code", "auto"]).default("auto"),
+  mode: z.enum(["planning", "build"]).default("planning"),
   input_kind: z.enum(["text", "url", "pdf", "docx", "image", "github", "brief", "upload"]).default("text"),
   input_payload: z.string().min(1).max(20000),
   upload_ids: z.array(z.string().uuid()).max(5).optional(),
