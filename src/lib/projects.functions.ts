@@ -252,11 +252,22 @@ export const executeProject = createServerFn({ method: "POST" })
     }
 
     // Reset
+    const mode = (project.mode ?? "planning") as "planning" | "build";
+    const activeStages: Stage[] =
+      mode === "build"
+        ? (STAGES as readonly Stage[]).slice()
+        : (["ingest", "research", "strategy", "content", "audit"] as Stage[]);
+
     await supabase.from("projects").update({ status: "running" }).eq("id", project.id);
     await supabase.from("runs").delete().eq("project_id", project.id);
     await supabase.from("artifacts").delete().eq("project_id", project.id);
     await supabase.from("runs").insert(
-      STAGES.map((s) => ({ project_id: project.id, stage: s, status: "pending" as const })),
+      activeStages.map((s) => ({
+        project_id: project.id,
+        stage: s,
+        status: "pending" as const,
+        agent: STAGE_AGENT[s],
+      })),
     );
 
 
