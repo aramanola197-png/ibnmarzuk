@@ -118,6 +118,29 @@ function CommandCenter() {
           </p>
         </div>
 
+        {/* Execution mode selector */}
+        <div className="mb-3 flex items-center justify-center gap-2">
+          {([
+            { id: "planning", label: "Planning Mode", icon: Compass, desc: "Research, analyze, recommend" },
+            { id: "build", label: "Build Mode", icon: Hammer, desc: "Generate files, code, deliverables" },
+          ] as const).map((m) => {
+            const active = execMode === m.id;
+            return (
+              <button
+                key={m.id}
+                onClick={() => setExecMode(m.id)}
+                className={`group flex items-center gap-2.5 rounded-lg border px-4 py-2.5 text-left transition-colors ${active ? "border-primary/60 bg-primary/10" : "border-border bg-card/40 hover:border-primary/30"}`}
+              >
+                <m.icon className={`size-4 ${active ? "text-primary" : "text-muted-foreground"}`} />
+                <div>
+                  <div className={`text-sm font-medium ${active ? "text-foreground" : "text-foreground"}`}>{m.label}</div>
+                  <div className="text-[11px] text-muted-foreground">{m.desc}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
         <Card className="border-primary/30 shadow-glow p-4 md:p-6 bg-card/80 backdrop-blur">
           <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
             <TabsList className="bg-background border border-border">
