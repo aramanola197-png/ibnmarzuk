@@ -220,9 +220,11 @@ export type Database = {
       projects: {
         Row: {
           created_at: string
+          github_repo_url: string | null
           id: string
           input_kind: Database["public"]["Enums"]["input_kind"]
           input_payload: string
+          mode: string
           status: Database["public"]["Enums"]["project_status"]
           title: string
           type: Database["public"]["Enums"]["project_type"]
@@ -231,9 +233,11 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          github_repo_url?: string | null
           id?: string
           input_kind?: Database["public"]["Enums"]["input_kind"]
           input_payload: string
+          mode?: string
           status?: Database["public"]["Enums"]["project_status"]
           title: string
           type?: Database["public"]["Enums"]["project_type"]
@@ -242,9 +246,11 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          github_repo_url?: string | null
           id?: string
           input_kind?: Database["public"]["Enums"]["input_kind"]
           input_payload?: string
+          mode?: string
           status?: Database["public"]["Enums"]["project_status"]
           title?: string
           type?: Database["public"]["Enums"]["project_type"]
@@ -255,6 +261,7 @@ export type Database = {
       }
       runs: {
         Row: {
+          agent: string | null
           created_at: string
           error: string | null
           finished_at: string | null
@@ -265,6 +272,7 @@ export type Database = {
           status: Database["public"]["Enums"]["project_status"]
         }
         Insert: {
+          agent?: string | null
           created_at?: string
           error?: string | null
           finished_at?: string | null
@@ -275,6 +283,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["project_status"]
         }
         Update: {
+          agent?: string | null
           created_at?: string
           error?: string | null
           finished_at?: string | null
@@ -330,6 +339,33 @@ export type Database = {
           project_id?: string | null
           size?: number
           user_id?: string
+        }
+        Relationships: []
+      }
+      user_credentials: {
+        Row: {
+          created_at: string
+          kind: string
+          meta: Json | null
+          updated_at: string
+          user_id: string
+          value: string
+        }
+        Insert: {
+          created_at?: string
+          kind: string
+          meta?: Json | null
+          updated_at?: string
+          user_id: string
+          value: string
+        }
+        Update: {
+          created_at?: string
+          kind?: string
+          meta?: Json | null
+          updated_at?: string
+          user_id?: string
+          value?: string
         }
         Relationships: []
       }
