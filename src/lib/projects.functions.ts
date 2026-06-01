@@ -26,6 +26,7 @@ export const createProject = createServerFn({ method: "POST" })
         user_id: userId,
         title,
         type: data.type,
+        mode: data.mode,
         input_kind: data.input_kind,
         input_payload: data.input_payload,
         status: "pending",
