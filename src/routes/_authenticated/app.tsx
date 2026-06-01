@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { createProject, executeProject } from "@/lib/projects.functions";
 import { UploadDropzone, type UploadedFile } from "@/components/UploadDropzone";
 import { toast } from "sonner";
-import { ArrowRight, FileText, Github, Lightbulb, Sparkles, Trophy, Briefcase, Code2, Type } from "lucide-react";
+import { ArrowRight, FileText, Github, Lightbulb, Sparkles, Trophy, Briefcase, Code2, Type, Compass, Hammer } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/app")({
   head: () => ({ meta: [{ title: "Command Center — APEX OS" }] }),
@@ -40,6 +40,7 @@ function CommandCenter() {
   const create = useServerFn(createProject);
   const execute = useServerFn(executeProject);
   const [mode, setMode] = useState<Mode>("text");
+  const [execMode, setExecMode] = useState<"planning" | "build">("planning");
   const [input, setInput] = useState("");
   const [github, setGithub] = useState("");
   const [uploads, setUploads] = useState<UploadedFile[]>([]);
@@ -85,6 +86,7 @@ function CommandCenter() {
       const { id } = await create({
         data: {
           type,
+          mode: execMode,
           input_kind,
           input_payload: payload,
           upload_ids: uploads.map((u) => u.id),
@@ -114,6 +116,29 @@ function CommandCenter() {
           <p className="mt-3 text-muted-foreground">
             Drop a brief, GitHub repo, or PDF/DOCX. APEX runs the full pipeline.
           </p>
+        </div>
+
+        {/* Execution mode selector */}
+        <div className="mb-3 flex items-center justify-center gap-2">
+          {([
+            { id: "planning", label: "Planning Mode", icon: Compass, desc: "Research, analyze, recommend" },
+            { id: "build", label: "Build Mode", icon: Hammer, desc: "Generate files, code, deliverables" },
+          ] as const).map((m) => {
+            const active = execMode === m.id;
+            return (
+              <button
+                key={m.id}
+                onClick={() => setExecMode(m.id)}
+                className={`group flex items-center gap-2.5 rounded-lg border px-4 py-2.5 text-left transition-colors ${active ? "border-primary/60 bg-primary/10" : "border-border bg-card/40 hover:border-primary/30"}`}
+              >
+                <m.icon className={`size-4 ${active ? "text-primary" : "text-muted-foreground"}`} />
+                <div>
+                  <div className={`text-sm font-medium ${active ? "text-foreground" : "text-foreground"}`}>{m.label}</div>
+                  <div className="text-[11px] text-muted-foreground">{m.desc}</div>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         <Card className="border-primary/30 shadow-glow p-4 md:p-6 bg-card/80 backdrop-blur">

@@ -1,12 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { chatStream } from "./ai-gateway.server";
+import { chatStream, chatComplete } from "./ai-gateway.server";
 import { fetchGithubBundle, bundleToMarkdown, parseGithubUrl } from "./github.server";
+import { STAGE_AGENT } from "./agents";
 
 const CreateInput = z.object({
   title: z.string().min(1).max(200).optional(),
   type: z.enum(["bounty", "hackathon", "client", "startup", "content", "code", "auto"]).default("auto"),
+  mode: z.enum(["planning", "build"]).default("planning"),
   input_kind: z.enum(["text", "url", "pdf", "docx", "image", "github", "brief", "upload"]).default("text"),
   input_payload: z.string().min(1).max(20000),
   upload_ids: z.array(z.string().uuid()).max(5).optional(),
@@ -24,6 +26,7 @@ export const createProject = createServerFn({ method: "POST" })
         user_id: userId,
         title,
         type: data.type,
+        mode: data.mode,
         input_kind: data.input_kind,
         input_payload: data.input_payload,
         status: "pending",
@@ -249,11 +252,22 @@ export const executeProject = createServerFn({ method: "POST" })
     }
 
     // Reset
+    const mode = (project.mode ?? "planning") as "planning" | "build";
+    const activeStages: Stage[] =
+      mode === "build"
+        ? (STAGES as readonly Stage[]).slice()
+        : (["ingest", "research", "strategy", "content", "audit"] as Stage[]);
+
     await supabase.from("projects").update({ status: "running" }).eq("id", project.id);
     await supabase.from("runs").delete().eq("project_id", project.id);
     await supabase.from("artifacts").delete().eq("project_id", project.id);
     await supabase.from("runs").insert(
-      STAGES.map((s) => ({ project_id: project.id, stage: s, status: "pending" as const })),
+      activeStages.map((s) => ({
+        project_id: project.id,
+        stage: s,
+        status: "pending" as const,
+        agent: STAGE_AGENT[s],
+      })),
     );
 
 
@@ -320,7 +334,7 @@ export const executeProject = createServerFn({ method: "POST" })
     const baseCtx = `Project type: ${project.type}\n\n${ingestContext}`;
 
     // --- AI STAGES (streaming) ---
-    for (const stage of STAGES.filter((s) => s !== "ingest") as Exclude<Stage, "ingest">[]) {
+    for (const stage of activeStages.filter((s) => s !== "ingest") as Exclude<Stage, "ingest">[]) {
       await supabase.from("runs").update({
         status: "running", started_at: new Date().toISOString(),
       }).eq("project_id", project.id).eq("stage", stage);
@@ -346,7 +360,6 @@ export const executeProject = createServerFn({ method: "POST" })
           ],
           onDelta: async (_chunk, full) => {
             const now = Date.now();
-            // Throttle: write every ~500ms or every ~200 chars
             if (now - lastWrite > 500 || full.length - lastLen > 200) {
               lastWrite = now;
               lastLen = full.length;
@@ -360,13 +373,57 @@ export const executeProject = createServerFn({ method: "POST" })
           },
         });
 
-        // Final write
         await supabase
           .from("artifacts")
           .update({ content_md: content })
           .eq("project_id", project.id)
           .eq("tab", spec.tab)
           .eq("kind", spec.kind);
+
+        // BUILD MODE: after architecture is drafted, generate a real file tree
+        if (mode === "build" && stage === "code") {
+          try {
+            const fileTreeJson = await chatComplete({
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    "You are APEX OS Software Engineer. Output ONLY valid JSON matching this schema: { \"name\": string, \"description\": string, \"files\": [{ \"path\": string, \"content\": string, \"language\": string }] }. Produce a complete, Vercel-deployable project (Next.js App Router preferred, TypeScript, Tailwind). Include package.json, README.md, .gitignore, next.config.js, tsconfig.json, tailwind.config.ts, postcss.config.js, app/layout.tsx, app/page.tsx, app/globals.css, and any other files the architecture demands. Each file must be production-quality and complete (no TODO/placeholder). 8-25 files. Path uses POSIX forward slashes, no leading slash.",
+                },
+                {
+                  role: "user",
+                  content: `Architecture plan:\n\n${content.slice(0, 12000)}\n\nProject brief:\n${project.input_payload.slice(0, 3000)}`,
+                },
+              ],
+              response_format: { type: "json_object" },
+              temperature: 0.3,
+            });
+            let parsed: { name?: string; description?: string; files?: Array<{ path: string; content: string; language?: string }> } = {};
+            try {
+              parsed = JSON.parse(fileTreeJson);
+            } catch {
+              // try to extract JSON
+              const m = fileTreeJson.match(/\{[\s\S]*\}/);
+              if (m) parsed = JSON.parse(m[0]);
+            }
+            const files = (parsed.files ?? []).filter((f) => f && typeof f.path === "string" && typeof f.content === "string");
+            if (files.length) {
+              await supabase.from("artifacts").upsert({
+                project_id: project.id,
+                tab: "Development",
+                kind: "file_tree",
+                title: parsed.name ? `${parsed.name} (file tree)` : "Generated Project",
+                content_md: `\`\`\`text\n${files.map((f) => f.path).join("\n")}\n\`\`\``,
+                content_json: { name: parsed.name ?? project.title, description: parsed.description ?? null, files },
+              }, { onConflict: "project_id,tab,kind" });
+            }
+          } catch (e) {
+            // non-fatal: keep architecture md, log warning in run
+            const msg = e instanceof Error ? e.message : String(e);
+            await supabase.from("runs").update({ error: `file_tree: ${msg.slice(0, 240)}` })
+              .eq("project_id", project.id).eq("stage", "code");
+          }
+        }
 
         await supabase.from("runs").update({
           status: "complete", finished_at: new Date().toISOString(),
