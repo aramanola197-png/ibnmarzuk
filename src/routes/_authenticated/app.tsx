@@ -86,6 +86,7 @@ function CommandCenter() {
       const { id } = await create({
         data: {
           type,
+          mode: execMode,
           input_kind,
           input_payload: payload,
           upload_ids: uploads.map((u) => u.id),
