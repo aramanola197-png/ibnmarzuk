@@ -40,6 +40,7 @@ function CommandCenter() {
   const create = useServerFn(createProject);
   const execute = useServerFn(executeProject);
   const [mode, setMode] = useState<Mode>("text");
+  const [execMode, setExecMode] = useState<"planning" | "build">("planning");
   const [input, setInput] = useState("");
   const [github, setGithub] = useState("");
   const [uploads, setUploads] = useState<UploadedFile[]>([]);
