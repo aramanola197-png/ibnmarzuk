@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { createProject, executeProject } from "@/lib/projects.functions";
 import { UploadDropzone, type UploadedFile } from "@/components/UploadDropzone";
 import { toast } from "sonner";
-import { ArrowRight, FileText, Github, Lightbulb, Sparkles, Trophy, Briefcase, Code2, Type } from "lucide-react";
+import { ArrowRight, FileText, Github, Lightbulb, Sparkles, Trophy, Briefcase, Code2, Type, Compass, Hammer } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/app")({
   head: () => ({ meta: [{ title: "Command Center — APEX OS" }] }),
