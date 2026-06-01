@@ -58,10 +58,13 @@ function AppSidebar() {
 
   const nav = [
     { title: "New Execution", url: "/app", icon: Plus, primary: true },
+    { title: "Dashboard", url: "/dashboard", icon: Activity },
+    { title: "Projects", url: "/projects", icon: Folder },
+    { title: "Agents", url: "/agents", icon: Sparkles },
     { title: "Copilot", url: "/copilot", icon: Compass },
     { title: "Opportunities", url: "/opportunities", icon: Target },
     { title: "Memory", url: "/memory", icon: Brain },
-    { title: "All Projects", url: "/projects", icon: Folder },
+    { title: "Settings", url: "/settings", icon: Briefcase },
   ];
   const categories = [
     { title: "Active", icon: Activity },
