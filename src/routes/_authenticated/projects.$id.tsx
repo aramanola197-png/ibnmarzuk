@@ -10,6 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ArtifactViewer } from "@/components/ArtifactViewer";
 import { ArtifactHistory } from "@/components/ArtifactHistory";
+import { AuditTrail } from "@/components/AuditTrail";
+import { StageControls } from "@/components/StageControls";
 import { useProjectRealtime } from "@/hooks/useProjectRealtime";
 import { ArrowLeft, CheckCircle2, Circle, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
