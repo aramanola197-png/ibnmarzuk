@@ -51,13 +51,16 @@ function Workspace() {
   const runs = data?.runs ?? [];
   const artifacts = data?.artifacts ?? [];
   const versions = data?.versions ?? [];
+  const events = data?.events ?? [];
 
   const getStageStatus = (stage: string) =>
     runs.find((r) => r.stage === stage)?.status ?? "pending";
   const getStageError = (stage: string) =>
     runs.find((r) => r.stage === stage)?.error ?? null;
+  const getStageAgentId = (stage: string) =>
+    (runs.find((r) => r.stage === stage)?.agent ?? null) as string | null;
   const getStageAgent = (stage: string) => {
-    const agentId = runs.find((r) => r.stage === stage)?.agent;
+    const agentId = getStageAgentId(stage);
     return agentId ? AGENT_BY_ID[agentId as keyof typeof AGENT_BY_ID]?.name : null;
   };
 
