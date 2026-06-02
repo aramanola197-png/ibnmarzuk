@@ -3,7 +3,35 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { chatStream, chatComplete } from "./ai-gateway.server";
 import { fetchGithubBundle, bundleToMarkdown, parseGithubUrl } from "./github.server";
-import { STAGE_AGENT } from "./agents";
+import { STAGE_AGENT, AGENT_BY_ID, type AgentId } from "./agents";
+
+const AGENT_IDS = Object.keys(AGENT_BY_ID) as AgentId[];
+
+type SupabaseLike = {
+  from: (table: string) => {
+    insert: (rows: unknown) => Promise<unknown>;
+  };
+};
+async function logEvent(
+  supabase: SupabaseLike,
+  projectId: string,
+  stage: string,
+  agent: string | null,
+  event: string,
+  message?: string,
+) {
+  try {
+    await supabase.from("run_events").insert({
+      project_id: projectId,
+      stage,
+      agent,
+      event,
+      message: message ?? null,
+    });
+  } catch {
+    // non-fatal
+  }
+}
 
 const CreateInput = z.object({
   title: z.string().min(1).max(200).optional(),
