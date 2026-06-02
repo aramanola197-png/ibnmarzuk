@@ -10,6 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ArtifactViewer } from "@/components/ArtifactViewer";
 import { ArtifactHistory } from "@/components/ArtifactHistory";
+import { AuditTrail } from "@/components/AuditTrail";
+import { StageControls } from "@/components/StageControls";
 import { useProjectRealtime } from "@/hooks/useProjectRealtime";
 import { ArrowLeft, CheckCircle2, Circle, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -49,13 +51,16 @@ function Workspace() {
   const runs = data?.runs ?? [];
   const artifacts = data?.artifacts ?? [];
   const versions = data?.versions ?? [];
+  const events = data?.events ?? [];
 
   const getStageStatus = (stage: string) =>
     runs.find((r) => r.stage === stage)?.status ?? "pending";
   const getStageError = (stage: string) =>
     runs.find((r) => r.stage === stage)?.error ?? null;
+  const getStageAgentId = (stage: string) =>
+    (runs.find((r) => r.stage === stage)?.agent ?? null) as string | null;
   const getStageAgent = (stage: string) => {
-    const agentId = runs.find((r) => r.stage === stage)?.agent;
+    const agentId = getStageAgentId(stage);
     return agentId ? AGENT_BY_ID[agentId as keyof typeof AGENT_BY_ID]?.name : null;
   };
 
@@ -121,7 +126,7 @@ function Workspace() {
             const tabStages = STAGES.filter((s) => s.tab === tab);
             const isRunning = tabStages.some((s) => getStageStatus(s.id) === "running");
             return (
-              <TabsContent key={tab} value={tab} className="mt-6">
+              <TabsContent key={tab} value={tab} className="mt-6 space-y-4">
                 {items.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border p-12 text-center">
                     <div className="font-mono text-xs text-muted-foreground">
@@ -158,6 +163,7 @@ function Workspace() {
                     })}
                   </div>
                 )}
+                <AuditTrail tab={tab} events={events} />
               </TabsContent>
             );
           })}
@@ -173,6 +179,8 @@ function Workspace() {
               const status = getStageStatus(s.id);
               const err = getStageError(s.id);
               const agentName = getStageAgent(s.id);
+              const agentId = getStageAgentId(s.id);
+              const projectRunning = project.status === "running";
               return (
                 <li key={s.id} className="rounded-lg border border-border bg-background px-3 py-2.5">
                   <div className="flex items-center justify-between">
@@ -191,6 +199,13 @@ function Workspace() {
                   {status === "failed" && err && (
                     <p className="mt-2 text-[11px] text-destructive font-mono line-clamp-3">{err}</p>
                   )}
+                  <StageControls
+                    projectId={id}
+                    stage={s.id}
+                    currentAgent={agentId}
+                    disabled={projectRunning || status === "running"}
+                    onChanged={refetch}
+                  />
                 </li>
               );
             })}

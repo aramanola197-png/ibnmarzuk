@@ -259,6 +259,36 @@ export type Database = {
         }
         Relationships: []
       }
+      run_events: {
+        Row: {
+          agent: string | null
+          created_at: string
+          event: string
+          id: string
+          message: string | null
+          project_id: string
+          stage: string
+        }
+        Insert: {
+          agent?: string | null
+          created_at?: string
+          event: string
+          id?: string
+          message?: string | null
+          project_id: string
+          stage: string
+        }
+        Update: {
+          agent?: string | null
+          created_at?: string
+          event?: string
+          id?: string
+          message?: string | null
+          project_id?: string
+          stage?: string
+        }
+        Relationships: []
+      }
       runs: {
         Row: {
           agent: string | null
