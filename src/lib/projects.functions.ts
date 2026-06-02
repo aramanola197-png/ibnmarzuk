@@ -311,6 +311,7 @@ export const executeProject = createServerFn({ method: "POST" })
     await supabase.from("runs").update({
       status: "running", started_at: new Date().toISOString(),
     }).eq("project_id", project.id).eq("stage", "ingest");
+    await logEvent(supabase, project.id, "ingest", STAGE_AGENT.ingest, "stage_started", "Pipeline started");
 
     let ingestContext = `Input:\n${project.input_payload}`;
     let ingestMd = `# Ingest\n\n**Type:** ${project.type} · **Source:** ${project.input_kind}\n\n## Raw Input\n\n${project.input_payload}\n`;
