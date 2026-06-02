@@ -7,13 +7,12 @@ import { STAGE_AGENT, AGENT_BY_ID, type AgentId } from "./agents";
 
 const AGENT_IDS = Object.keys(AGENT_BY_ID) as AgentId[];
 
-type SupabaseLike = {
-  from: (table: string) => {
-    insert: (rows: unknown) => Promise<unknown>;
-  };
+type AnySupabase = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  from: (table: string) => any;
 };
 async function logEvent(
-  supabase: SupabaseLike,
+  supabase: AnySupabase,
   projectId: string,
   stage: string,
   agent: string | null,
