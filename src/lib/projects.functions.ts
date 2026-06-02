@@ -106,7 +106,7 @@ export const getProject = createServerFn({ method: "POST" })
         .select("id,tab,kind,title,version,source,created_at")
         .eq("project_id", data.id)
         .order("version", { ascending: false }),
-      supabase
+      (supabase as unknown as AnySupabase)
         .from("run_events")
         .select("id,stage,agent,event,message,created_at")
         .eq("project_id", data.id)
