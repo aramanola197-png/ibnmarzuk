@@ -376,6 +376,14 @@ export const executeProject = createServerFn({ method: "POST" })
       await supabase.from("runs").update({
         status: "running", started_at: new Date().toISOString(),
       }).eq("project_id", project.id).eq("stage", stage);
+      const { data: runRow } = await supabase
+        .from("runs")
+        .select("agent")
+        .eq("project_id", project.id)
+        .eq("stage", stage)
+        .maybeSingle();
+      const stageAgent = (runRow?.agent ?? STAGE_AGENT[stage]) as string;
+      await logEvent(supabase, project.id, stage, stageAgent, "stage_started");
 
       try {
         const spec = STAGE_PROMPTS[stage];
