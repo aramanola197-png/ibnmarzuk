@@ -358,11 +358,13 @@ export const executeProject = createServerFn({ method: "POST" })
       await supabase.from("runs").update({
         status: "complete", finished_at: new Date().toISOString(),
       }).eq("project_id", project.id).eq("stage", "ingest");
+      await logEvent(supabase, project.id, "ingest", STAGE_AGENT.ingest, "stage_completed");
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await supabase.from("runs").update({
         status: "failed", finished_at: new Date().toISOString(), error: msg,
       }).eq("project_id", project.id).eq("stage", "ingest");
+      await logEvent(supabase, project.id, "ingest", STAGE_AGENT.ingest, "stage_failed", msg.slice(0, 500));
       await supabase.from("projects").update({ status: "failed" }).eq("id", project.id);
       return { ok: false, error: msg };
     }
