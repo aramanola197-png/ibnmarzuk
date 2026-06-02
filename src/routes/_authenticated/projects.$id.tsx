@@ -54,6 +54,10 @@ function Workspace() {
     runs.find((r) => r.stage === stage)?.status ?? "pending";
   const getStageError = (stage: string) =>
     runs.find((r) => r.stage === stage)?.error ?? null;
+  const getStageAgent = (stage: string) => {
+    const agentId = runs.find((r) => r.stage === stage)?.agent;
+    return agentId ? AGENT_BY_ID[agentId as keyof typeof AGENT_BY_ID]?.name : null;
+  };
 
   if (isLoading) {
     return <div className="p-8 text-muted-foreground font-mono text-sm">Loading workspace…</div>;
