@@ -522,3 +522,222 @@ export const executeProject = createServerFn({ method: "POST" })
 
     return { ok: true };
   });
+
+// ============================================================================
+// Manual reassign + rerun a single stage
+// ============================================================================
+
+export const reassignStage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        project_id: z.string().uuid(),
+        stage: z.enum(STAGES),
+        agent: z.enum(AGENT_IDS as [AgentId, ...AgentId[]]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: run } = await supabase
+      .from("runs")
+      .select("agent")
+      .eq("project_id", data.project_id)
+      .eq("stage", data.stage)
+      .maybeSingle();
+    const prev = run?.agent ?? null;
+    const { error } = await supabase
+      .from("runs")
+      .update({ agent: data.agent })
+      .eq("project_id", data.project_id)
+      .eq("stage", data.stage);
+    if (error) throw new Error(error.message);
+    await logEvent(
+      supabase,
+      data.project_id,
+      data.stage,
+      data.agent,
+      "stage_reassigned",
+      `Reassigned from ${prev ?? "none"} to ${data.agent}`,
+    );
+    return { ok: true };
+  });
+
+export const rerunStage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ project_id: z.string().uuid(), stage: z.enum(STAGES) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: project, error: pErr } = await supabase
+      .from("projects")
+      .select("*")
+      .eq("id", data.project_id)
+      .single();
+    if (pErr || !project) throw new Error(pErr?.message ?? "Project not found");
+
+    const stage = data.stage as Stage;
+
+    // Look up current agent for this stage
+    const { data: runRow } = await supabase
+      .from("runs")
+      .select("agent")
+      .eq("project_id", project.id)
+      .eq("stage", stage)
+      .maybeSingle();
+    const stageAgent = (runRow?.agent ?? STAGE_AGENT[stage]) as string;
+
+    // Build baseCtx from existing ingest artifact (for AI stages)
+    let baseCtx = `Project type: ${project.type}\n\nInput:\n${project.input_payload}`;
+    const { data: ingestArt } = await supabase
+      .from("artifacts")
+      .select("content_md")
+      .eq("project_id", project.id)
+      .eq("tab", "Research")
+      .eq("kind", "ingest")
+      .maybeSingle();
+    if (ingestArt?.content_md) {
+      baseCtx = `Project type: ${project.type}\n\n${ingestArt.content_md.slice(0, 16000)}`;
+    }
+
+    // Snapshot existing artifact for this stage (if any) into version history
+    let tabName: string | null = null;
+    let kindName: string | null = null;
+    if (stage !== "ingest") {
+      const spec = STAGE_PROMPTS[stage as Exclude<Stage, "ingest">];
+      tabName = spec.tab;
+      kindName = spec.kind;
+    } else {
+      tabName = "Research";
+      kindName = "ingest";
+    }
+    const { data: existing } = await supabase
+      .from("artifacts")
+      .select("project_id,tab,kind,title,content_md,content_json")
+      .eq("project_id", project.id)
+      .eq("tab", tabName)
+      .eq("kind", kindName)
+      .maybeSingle();
+    if (existing && ((existing.content_md && existing.content_md.trim().length > 0) || existing.content_json)) {
+      const { data: maxRows } = await supabase
+        .from("artifact_versions")
+        .select("version")
+        .eq("project_id", project.id)
+        .eq("tab", tabName)
+        .eq("kind", kindName)
+        .order("version", { ascending: false })
+        .limit(1);
+      const nextV = ((maxRows?.[0]?.version ?? 0) as number) + 1;
+      await supabase.from("artifact_versions").insert({
+        project_id: project.id,
+        tab: existing.tab,
+        kind: existing.kind,
+        title: existing.title,
+        content_md: existing.content_md,
+        content_json: existing.content_json,
+        version: nextV,
+        source: `rerun:${stage}`,
+      });
+    }
+
+    // Mark project running + stage running
+    await supabase.from("projects").update({ status: "running" }).eq("id", project.id);
+    await supabase.from("runs").update({
+      status: "running",
+      started_at: new Date().toISOString(),
+      finished_at: null,
+      error: null,
+    }).eq("project_id", project.id).eq("stage", stage);
+    await logEvent(supabase, project.id, stage, stageAgent, "stage_rerun_started", `Manual rerun by ${stageAgent}`);
+
+    try {
+      if (stage === "ingest") {
+        // For ingest rerun, just refresh the ingest artifact from inputs
+        let ingestMd = `# Ingest\n\n**Type:** ${project.type} · **Source:** ${project.input_kind}\n\n## Raw Input\n\n${project.input_payload}\n`;
+        if (project.input_kind === "github" || parseGithubUrl(project.input_payload)) {
+          const url = parseGithubUrl(project.input_payload) ? project.input_payload : "";
+          if (url) {
+            const bundle = await fetchGithubBundle(url);
+            ingestMd = bundleToMarkdown(bundle);
+          }
+        }
+        await supabase.from("artifacts").upsert({
+          project_id: project.id,
+          tab: "Research",
+          kind: "ingest",
+          title: "Source Ingest",
+          content_md: ingestMd,
+        }, { onConflict: "project_id,tab,kind" });
+      } else {
+        const spec = STAGE_PROMPTS[stage as Exclude<Stage, "ingest">];
+        // Customize system prompt with the agent persona
+        const agentProfile = AGENT_BY_ID[stageAgent as AgentId];
+        const systemPrompt = agentProfile
+          ? `${spec.system}\n\nYou are operating as the ${agentProfile.name} (${agentProfile.role}). Bring this specialist lens to the deliverable.`
+          : spec.system;
+
+        await supabase.from("artifacts").upsert({
+          project_id: project.id,
+          tab: spec.tab,
+          kind: spec.kind,
+          title: spec.title,
+          content_md: "",
+        }, { onConflict: "project_id,tab,kind" });
+
+        let lastWrite = 0;
+        let lastLen = 0;
+        const content = await chatStream({
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: baseCtx },
+          ],
+          onDelta: async (_chunk, full) => {
+            const now = Date.now();
+            if (now - lastWrite > 500 || full.length - lastLen > 200) {
+              lastWrite = now;
+              lastLen = full.length;
+              await supabase
+                .from("artifacts")
+                .update({ content_md: full })
+                .eq("project_id", project.id)
+                .eq("tab", spec.tab)
+                .eq("kind", spec.kind);
+            }
+          },
+        });
+        await supabase
+          .from("artifacts")
+          .update({ content_md: content })
+          .eq("project_id", project.id)
+          .eq("tab", spec.tab)
+          .eq("kind", spec.kind);
+      }
+
+      await supabase.from("runs").update({
+        status: "complete",
+        finished_at: new Date().toISOString(),
+      }).eq("project_id", project.id).eq("stage", stage);
+      await logEvent(supabase, project.id, stage, stageAgent, "stage_completed", "Rerun complete");
+
+      // Recompute project status — complete if all runs complete, else running
+      const { data: allRuns } = await supabase
+        .from("runs")
+        .select("status")
+        .eq("project_id", project.id);
+      const anyFailed = (allRuns ?? []).some((r) => r.status === "failed");
+      const anyPendingOrRunning = (allRuns ?? []).some((r) => r.status === "pending" || r.status === "running");
+      const nextStatus = anyFailed ? "failed" : anyPendingOrRunning ? "running" : "complete";
+      await supabase.from("projects").update({ status: nextStatus }).eq("id", project.id);
+      return { ok: true };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await supabase.from("runs").update({
+        status: "failed", finished_at: new Date().toISOString(), error: msg,
+      }).eq("project_id", project.id).eq("stage", stage);
+      await logEvent(supabase, project.id, stage, stageAgent, "stage_failed", msg.slice(0, 500));
+      await supabase.from("projects").update({ status: "failed" }).eq("id", project.id);
+      return { ok: false, error: msg };
+    }
+  });
