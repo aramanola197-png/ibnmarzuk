@@ -97,6 +97,7 @@ export const getProject = createServerFn({ method: "POST" })
       { data: runs },
       { data: artifacts },
       { data: versions },
+      { data: events },
     ] = await Promise.all([
       supabase.from("projects").select("*").eq("id", data.id).single(),
       supabase.from("runs").select("*").eq("project_id", data.id).order("created_at"),
@@ -106,6 +107,12 @@ export const getProject = createServerFn({ method: "POST" })
         .select("id,tab,kind,title,version,source,created_at")
         .eq("project_id", data.id)
         .order("version", { ascending: false }),
+      supabase
+        .from("run_events")
+        .select("id,stage,agent,event,message,created_at")
+        .eq("project_id", data.id)
+        .order("created_at", { ascending: false })
+        .limit(500),
     ]);
     if (pErr) throw new Error(pErr.message);
     return {
@@ -113,6 +120,7 @@ export const getProject = createServerFn({ method: "POST" })
       runs: runs ?? [],
       artifacts: artifacts ?? [],
       versions: versions ?? [],
+      events: events ?? [],
     };
   });
 
