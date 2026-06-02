@@ -172,6 +172,7 @@ function Workspace() {
             {STAGES.map((s) => {
               const status = getStageStatus(s.id);
               const err = getStageError(s.id);
+              const agentName = getStageAgent(s.id);
               return (
                 <li key={s.id} className="rounded-lg border border-border bg-background px-3 py-2.5">
                   <div className="flex items-center justify-between">
@@ -181,6 +182,12 @@ function Workspace() {
                     </div>
                     <span className="font-mono text-[10px] uppercase text-muted-foreground">{status}</span>
                   </div>
+                  {agentName && (
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary" />
+                      <span className="text-[11px] text-muted-foreground">{agentName}</span>
+                    </div>
+                  )}
                   {status === "failed" && err && (
                     <p className="mt-2 text-[11px] text-destructive font-mono line-clamp-3">{err}</p>
                   )}
