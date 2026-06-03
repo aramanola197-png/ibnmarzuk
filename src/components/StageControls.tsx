@@ -64,8 +64,23 @@ export function StageControls({
     }
   };
 
+  if (!canEdit) {
+    return (
+      <div className="flex items-center gap-1 mt-2">
+        <span
+          className="inline-flex items-center gap-1.5 h-7 px-2 text-[11px] text-muted-foreground"
+          title="Read-only access — owner or editor role required"
+        >
+          <Lock className="size-3" />
+          Read-only
+        </span>
+        <StageHistory projectId={projectId} stage={stage} />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex items-center gap-1 mt-2">
+    <div className="flex items-center gap-1 mt-2 flex-wrap">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
@@ -110,6 +125,7 @@ export function StageControls({
         {busy === "rerun" ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
         Rerun
       </Button>
+      <StageHistory projectId={projectId} stage={stage} />
     </div>
   );
 }
