@@ -8,8 +8,9 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Play, UserCog, Loader2 } from "lucide-react";
+import { Play, UserCog, Loader2, Lock } from "lucide-react";
 import { toast } from "sonner";
+import { StageHistory } from "./StageHistory";
 
 export function StageControls({
   projectId,
@@ -17,12 +18,14 @@ export function StageControls({
   currentAgent,
   disabled,
   onChanged,
+  canEdit = true,
 }: {
   projectId: string;
   stage: string;
   currentAgent: string | null;
   disabled?: boolean;
   onChanged?: () => void;
+  canEdit?: boolean;
 }) {
   const reassign = useServerFn(reassignStage);
   const rerun = useServerFn(rerunStage);
