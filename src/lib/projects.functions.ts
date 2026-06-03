@@ -578,7 +578,8 @@ export const rerunStage = createServerFn({ method: "POST" })
     z.object({ project_id: z.string().uuid(), stage: z.enum(STAGES) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
+    await assertCanEdit(supabase, data.project_id);
     const { data: project, error: pErr } = await supabase
       .from("projects")
       .select("*")
