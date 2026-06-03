@@ -547,6 +547,7 @@ export const reassignStage = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase } = context;
+    await assertCanEdit(supabase, data.project_id);
     const { data: run } = await supabase
       .from("runs")
       .select("agent")
