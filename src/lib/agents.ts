@@ -137,3 +137,12 @@ export const STAGE_AGENT: Record<string, AgentId> = {
   content: "content_writer",
   audit: "qa_specialist",
 };
+
+// Canonical execution order. Stages later in the list depend on earlier ones.
+export const STAGE_ORDER = ["ingest", "research", "strategy", "code", "content", "audit"] as const;
+export type StageId = (typeof STAGE_ORDER)[number];
+
+export function downstreamStages(stage: StageId): StageId[] {
+  const i = STAGE_ORDER.indexOf(stage);
+  return i < 0 ? [] : STAGE_ORDER.slice(i + 1);
+}

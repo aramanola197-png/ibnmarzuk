@@ -217,6 +217,85 @@ export type Database = {
         }
         Relationships: []
       }
+      project_members: {
+        Row: {
+          created_at: string
+          project_id: string
+          role: Database["public"]["Enums"]["project_role"]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          project_id: string
+          role?: Database["public"]["Enums"]["project_role"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          project_id?: string
+          role?: Database["public"]["Enums"]["project_role"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_members_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_stage_snapshots: {
+        Row: {
+          agent: string | null
+          artifact_snapshot: Json | null
+          created_at: string
+          id: string
+          project_id: string
+          reason: string
+          run_snapshot: Json | null
+          stage: string
+          triggered_by: string | null
+          version_snapshot: Json | null
+        }
+        Insert: {
+          agent?: string | null
+          artifact_snapshot?: Json | null
+          created_at?: string
+          id?: string
+          project_id: string
+          reason?: string
+          run_snapshot?: Json | null
+          stage: string
+          triggered_by?: string | null
+          version_snapshot?: Json | null
+        }
+        Update: {
+          agent?: string | null
+          artifact_snapshot?: Json | null
+          created_at?: string
+          id?: string
+          project_id?: string
+          reason?: string
+          run_snapshot?: Json | null
+          stage?: string
+          triggered_by?: string | null
+          version_snapshot?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_stage_snapshots_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       projects: {
         Row: {
           created_at: string
@@ -404,7 +483,23 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      can_edit_project: { Args: { _project: string }; Returns: boolean }
+      has_project_role: {
+        Args: {
+          _project: string
+          _role: Database["public"]["Enums"]["project_role"]
+          _user: string
+        }
+        Returns: boolean
+      }
+      is_project_member: {
+        Args: { _project: string; _user: string }
+        Returns: boolean
+      }
+      my_project_role: {
+        Args: { _project: string }
+        Returns: Database["public"]["Enums"]["project_role"]
+      }
     }
     Enums: {
       input_kind:
@@ -416,7 +511,8 @@ export type Database = {
         | "github"
         | "brief"
         | "upload"
-      project_status: "pending" | "running" | "complete" | "failed"
+      project_role: "owner" | "editor" | "viewer"
+      project_status: "pending" | "running" | "complete" | "failed" | "stale"
       project_type:
         | "bounty"
         | "hackathon"
@@ -569,7 +665,8 @@ export const Constants = {
         "brief",
         "upload",
       ],
-      project_status: ["pending", "running", "complete", "failed"],
+      project_role: ["owner", "editor", "viewer"],
+      project_status: ["pending", "running", "complete", "failed", "stale"],
       project_type: [
         "bounty",
         "hackathon",

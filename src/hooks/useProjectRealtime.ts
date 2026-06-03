@@ -28,6 +28,16 @@ export function useProjectRealtime(projectId: string | undefined, onChange: () =
       )
       .on(
         "postgres_changes",
+        { event: "*", schema: "public", table: "project_stage_snapshots", filter: `project_id=eq.${projectId}` },
+        () => onChange(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "project_members", filter: `project_id=eq.${projectId}` },
+        () => onChange(),
+      )
+      .on(
+        "postgres_changes",
         { event: "UPDATE", schema: "public", table: "projects", filter: `id=eq.${projectId}` },
         () => onChange(),
       )

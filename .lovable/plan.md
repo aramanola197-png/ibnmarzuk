@@ -1,123 +1,125 @@
-# APEX OS v1.1 — Ingestion, Streaming & Rendering
+## Goal
 
-Four focused upgrades to the existing workspace. No schema-breaking changes; everything builds on current `projects`/`runs`/`artifacts` tables.
+Gate **agent reassignment** and **stage rerun** to Owner/Editor on a project, using a new per-project collaborator model. Also add **execution stage history** (snapshot before rerun) and make rerun **invalidate downstream stages** while preserving upstream ones.
 
----
-
-## 1. Markdown Rendering & Artifact Viewers
-
-**Goal:** Each output tab (Research, Strategy, Development, Content, Submission) renders as a clean, styled document with copy/download actions instead of raw text.
-
-- Add `react-markdown` + `remark-gfm` + `rehype-highlight` (code blocks, tables, task lists).
-- Create `src/components/ArtifactViewer.tsx`:
-  - Header: artifact title, kind badge, "Copy markdown", "Download .md", "Download .json" buttons.
-  - Body: prose-styled markdown via Tailwind `prose` overrides matched to Carbon + Electric Mint theme (mono headings, mint links, dark code blocks).
-  - JSON-only artifacts (e.g. structured research data) get a collapsible JSON tree viewer fallback.
-- Replace the raw `<pre>` rendering in `src/routes/_authenticated/projects.$id.tsx` with `<ArtifactViewer>` per tab.
-- Empty states per tab ("Strategy will appear here once Research completes").
+Global RBAC is explicitly deferred to v6.
 
 ---
 
-## 2. GitHub Repository Ingest
+## 1. Data model
 
-**Goal:** Paste a GitHub URL (or detect one in pasted text) and APEX pulls README + file tree + key source files as context.
+New table `project_members`:
 
-- Add `input_kind = 'github'` handling in `src/lib/projects.functions.ts`.
-- New server fn `ingestGithubRepo(url)`:
-  - Parse `github.com/{owner}/{repo}[/tree/{branch}]`.
-  - Use unauthenticated GitHub REST API:
-    - `GET /repos/{owner}/{repo}` → description, stars, language, default branch.
-    - `GET /repos/{owner}/{repo}/readme` → decoded README.
-    - `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1` → file tree (capped at 500 entries).
-    - Fetch up to ~15 key files (package.json, pyproject.toml, Cargo.toml, main entry points, top-level docs) capped at ~200KB total.
-  - Return a normalized ingest bundle `{ summary, readme, tree, files[] }` stored as the first `artifact` (kind=`ingest`, tab=`research`).
-- Command Center: auto-detect GitHub URLs in the textarea and show a "GitHub repo detected" chip; explicit "GitHub repo" tab in the input switcher.
-- Pipeline stages receive the ingest bundle as additional context for the AI prompt.
+| column | type | notes |
+|---|---|---|
+| project_id | uuid | FK → projects.id (cascade) |
+| user_id | uuid | references auth.users |
+| role | enum `project_role` (`owner`, `editor`, `viewer`) | |
+| created_at / updated_at | timestamptz | |
+PK: (project_id, user_id). Unique-per-project owner via partial index.
 
-**Deferred:** private repos / GitHub OAuth (v2), full source-bundle ZIP upload (covered by file upload below for `.zip` if user requests later).
+**Backfill**: insert one `owner` row for every existing `projects.user_id`.
 
----
+**Trigger**: on `INSERT` into `projects`, auto-insert `(project.id, project.user_id, 'owner')`.
 
-## 3. Streaming Execution Updates
-
-**Goal:** Right sidebar + active tab update live as each stage runs, instead of waiting for the whole pipeline.
-
-- Enable Supabase Realtime on `runs` and `artifacts` tables (migration: `ALTER PUBLICATION supabase_realtime ADD TABLE ...`).
-- Refactor `executeProject` so each stage:
-  1. Inserts a `runs` row with `status='running'`, `started_at=now()`.
-  2. Calls AI with streaming (Lovable AI Gateway supports SSE via OpenAI-compatible `stream: true`).
-  3. Writes partial output to a draft artifact (UPSERT on `(project_id, tab, kind)` with `content_md` appended); finalizes on completion.
-  4. Updates `runs` row to `status='done'` with `finished_at`.
-- Client (`projects.$id.tsx`):
-  - Subscribe to `runs` channel filtered by `project_id` → drive right-sidebar pipeline states (pending → running → done/error) with timing.
-  - Subscribe to `artifacts` channel filtered by `project_id` → re-render `ArtifactViewer` content live; show a typing/pulse indicator on the currently-streaming tab.
-- Add a migration for an artifact uniqueness constraint to support UPSERT: `UNIQUE (project_id, tab, kind)`.
-- Add error surfacing: failed stage shows red state in sidebar with the `runs.error` message and a "Retry stage" button (calls a new `retryStage` server fn).
+`projects.user_id` stays as the creator/owner shortcut (don't break existing code).
 
 ---
 
-## 4. PDF / DOCX / Image Upload Ingest
+## 2. Authorization helper
 
-**Goal:** Drop a PDF, DOCX, or image into the Command Center and APEX extracts text + structure as the input.
+`public.project_role(_project uuid, _user uuid) returns project_role` — SECURITY DEFINER, reads `project_members`. Returns `null` if no membership.
 
-- **Storage:** Migration to create `uploads` bucket (private) + `uploads` table:
-  - `id`, `user_id`, `project_id` (nullable until project created), `path`, `mime`, `size`, `original_name`, `extracted_text`, `extracted_meta jsonb`, `created_at`.
-  - RLS: owner-only. Bucket policy: users can read/write under `{auth.uid()}/...`.
-- **Client upload** in Command Center:
-  - Dropzone (react-dropzone) accepting `.pdf`, `.docx`, `.png`, `.jpg`, `.webp`; max 20MB, 5 files per project.
-  - Upload directly to Supabase Storage from the browser; insert `uploads` row.
-  - Then call `createProject` with `input_kind='upload'` and `input_payload` referencing the upload IDs.
-- **Server extraction** (`extractUpload` server fn, runs as part of Ingest stage):
-  - PDF: use `unpdf` (pure-JS, Worker-compatible) to extract text per page.
-  - DOCX: use `mammoth` (Worker-compatible) → markdown.
-  - Images: send to `google/gemini-3-flash-preview` with vision input → description + extracted text (OCR).
-  - Write extracted text back to `uploads.extracted_text` and into the ingest artifact.
-- Pipeline prompts include extracted text as context alongside any pasted text.
+`public.can_edit_project(_project uuid) returns boolean` — true if `project_role(_project, auth.uid())` in (`owner`,`editor`). Used by RLS and server fns.
 
-**Validation:** reject >20MB files client-side; server re-validates `size` and `mime`.
+This avoids recursive RLS (per the user-roles pattern in the rules).
 
 ---
 
-## Technical Notes
+## 3. RLS updates
 
-**Files to add:**
-- `src/components/ArtifactViewer.tsx`
-- `src/components/UploadDropzone.tsx`
-- `src/lib/github.server.ts` + `src/lib/github.functions.ts`
-- `src/lib/uploads.server.ts` + `src/lib/uploads.functions.ts`
-- `src/lib/streaming.server.ts` (SSE helper around Lovable AI Gateway)
-- `src/hooks/useProjectRealtime.ts`
+Rewrite policies on `projects`, `runs`, `artifacts`, `artifact_versions`, `run_events`, and the new `project_stage_snapshots` (see §5) so:
 
-**Files to modify:**
-- `src/lib/projects.functions.ts` — streaming pipeline, ingest dispatch by `input_kind`.
-- `src/routes/_authenticated/app.tsx` — multi-modal input (text / GitHub / upload tabs).
-- `src/routes/_authenticated/projects.$id.tsx` — ArtifactViewer + realtime subscriptions.
-- `src/styles.css` — `.prose` overrides for Carbon + Electric Mint.
+- **SELECT**: any member (owner/editor/viewer).
+- **INSERT/UPDATE/DELETE**: `can_edit_project(project_id)` → owner+editor only.
+- Existing "own X" policies are dropped and replaced with member-scoped versions.
+- GRANTs unchanged (authenticated + service_role).
 
-**Migrations (one combined):**
-1. `CREATE TABLE public.uploads (...)` + GRANTs + RLS.
-2. `INSERT INTO storage.buckets` for `uploads` (private) + storage policies scoped to `auth.uid()`.
-3. `ALTER TABLE artifacts ADD CONSTRAINT artifacts_unique_tab UNIQUE (project_id, tab, kind);`
-4. `ALTER PUBLICATION supabase_realtime ADD TABLE public.runs, public.artifacts;`
-5. `ALTER TABLE public.runs REPLICA IDENTITY FULL;` + same for `artifacts`.
-
-**Dependencies to add:** `react-markdown`, `remark-gfm`, `rehype-highlight`, `react-dropzone`, `unpdf`, `mammoth`.
+`project_members` itself: members can SELECT their project's roster; only owners can INSERT/UPDATE/DELETE rows (enforced via `project_role(...) = 'owner'`).
 
 ---
 
-## Build Order
+## 4. Server-fn enforcement
 
-1. Migration (uploads table, storage bucket, realtime, unique constraint).
-2. ArtifactViewer + markdown styles → swap into workspace.
-3. Streaming pipeline refactor + realtime hook → live updates working end-to-end with existing text input.
-4. GitHub ingest (server fn + Command Center detection).
-5. Upload ingest (dropzone, storage, extraction).
-6. Polish: per-tab empty states, retry stage button, streaming indicators.
+In `src/lib/projects.functions.ts`:
+
+- Add a small helper `assertCanEdit(supabase, projectId)` that calls the `can_edit_project` RPC and throws `Error("Forbidden: editor role required")` on false.
+- Call it at the top of `reassignStage` and `rerunStage` handlers.
+- Belt-and-braces with RLS (RLS is the real gate; this gives a clean error message instead of a generic 401/permission error).
+
+No changes to `executeProject`, `createProject` — owner only by table design.
 
 ---
 
-## Open Questions
+## 5. Stage history + downstream invalidation
 
-1. **GitHub depth:** OK with unauthenticated API (60 req/hour per IP, public repos only) for v1, or want me to add a `GITHUB_TOKEN` secret now for higher limits + private repo support later?
-2. **Streaming UX:** prefer token-by-token streaming (more "alive", more re-renders) or stage-by-stage updates (cheaper, smoother)?
-3. **Uploads in v1:** keep at 5 files / 20MB each, or different limits?
+New table `project_stage_snapshots`:
+
+| column | type |
+|---|---|
+| id uuid PK | |
+| project_id uuid | |
+| stage text | |
+| run_snapshot jsonb | (copy of the `runs` row at rerun time) |
+| artifacts_snapshot jsonb | (array of artifacts for this stage+tab) |
+| agent text | (agent at time of snapshot) |
+| triggered_by uuid | auth.users |
+| reason text | `'rerun'` for now |
+| created_at timestamptz | |
+
+**Rerun flow change** in `rerunStage`:
+
+1. `assertCanEdit`.
+2. Snapshot current `runs` row + matching `artifacts` (and the latest `artifact_versions` entries) for that stage into `project_stage_snapshots`. Keeps upstream-as-was record without mutating older data.
+3. Determine **downstream stages** using the existing `STAGE_AGENT` ordering in `src/lib/agents.ts` — define `STAGE_ORDER` (ingest → research → strategy → architecture → code → qa → deployment, matching what's already produced).
+4. For each downstream stage with an existing run: mark `runs.status = 'stale'` (new enum value) and log a `stage.invalidated` event. Do NOT delete artifacts — they remain visible but flagged stale in the UI.
+5. Re-execute the requested stage using the currently assigned agent (existing logic).
+6. After successful rerun, leave downstream stages as `stale` so the user can choose to rerun them too (don't cascade-execute — keeps cost & control predictable).
+
+Add `'stale'` to the `project_status` enum (used by `runs.status`). Update `useProjectRealtime` channel to also watch `project_stage_snapshots`.
+
+---
+
+## 6. UI changes (presentation only)
+
+- **`StageControls`**: read effective role for the project via a small `getMyProjectRole` server fn (cached in TanStack Query). Hide `Reassign` and `Rerun` buttons when role is `viewer`; show a tooltip "Read-only access" instead.
+- **Stale badge**: in the right-side execution status panel and the workspace tabs, show a small "Stale — upstream changed" badge on any stage whose `runs.status = 'stale'`.
+- **History drawer**: new component `StageHistory.tsx` opened from a clock icon in `StageControls`, lists snapshots from `project_stage_snapshots` with timestamp, who triggered, prior agent, and a "View snapshot" action that renders the snapshotted artifact in a read-only `ArtifactViewer`.
+- **Members panel** (minimal, scoped to this slice): a new `/projects/$id` tab "Access" lets the owner add a member by email (looks up `auth.users` via a server fn) and pick `editor` / `viewer`. Owner-only UI. No invite emails yet — direct add by existing user.
+
+---
+
+## 7. Files touched
+
+**New**
+- `supabase/migrations/<timestamp>_project_members_and_stage_history.sql` (table, enum, trigger, backfill, RPCs, RLS rewrites)
+- `src/lib/members.functions.ts` (`getMyProjectRole`, `listMembers`, `addMember`, `updateMemberRole`, `removeMember`)
+- `src/components/StageHistory.tsx`
+- `src/components/MembersPanel.tsx`
+
+**Edited**
+- `src/lib/projects.functions.ts` (`assertCanEdit`, snapshot + downstream invalidation in `rerunStage`, role check in `reassignStage`)
+- `src/lib/agents.ts` (export `STAGE_ORDER`)
+- `src/components/StageControls.tsx` (role gate, history button)
+- `src/routes/_authenticated/projects.$id.tsx` (Access tab, stale badges, wire `StageHistory`)
+- `src/hooks/useProjectRealtime.ts` (subscribe to `project_stage_snapshots`)
+- `src/integrations/supabase/types.ts` (regenerated after migration)
+
+---
+
+## 8. Out of scope (documented as v6 follow-ups)
+
+- Global admin/super-admin role.
+- Invite-by-email for non-existing users.
+- Automatic cascade rerun of downstream stales.
+- Audit-log UI for membership changes (events are recorded but not surfaced).

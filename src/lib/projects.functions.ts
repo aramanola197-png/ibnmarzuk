@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { chatStream, chatComplete } from "./ai-gateway.server";
 import { fetchGithubBundle, bundleToMarkdown, parseGithubUrl } from "./github.server";
-import { STAGE_AGENT, AGENT_BY_ID, type AgentId } from "./agents";
+import { STAGE_AGENT, AGENT_BY_ID, downstreamStages, type AgentId, type StageId } from "./agents";
 
 const AGENT_IDS = Object.keys(AGENT_BY_ID) as AgentId[];
 
@@ -30,6 +30,13 @@ async function logEvent(
   } catch {
     // non-fatal
   }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function assertCanEdit(supabase: any, projectId: string) {
+  const { data, error } = await supabase.rpc("can_edit_project", { _project: projectId });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Forbidden: editor or owner role required for this project.");
 }
 
 const CreateInput = z.object({
@@ -97,6 +104,8 @@ export const getProject = createServerFn({ method: "POST" })
       { data: artifacts },
       { data: versions },
       { data: events },
+      { data: snapshots },
+      { data: myRole },
     ] = await Promise.all([
       supabase.from("projects").select("*").eq("id", data.id).single(),
       supabase.from("runs").select("*").eq("project_id", data.id).order("created_at"),
@@ -112,6 +121,13 @@ export const getProject = createServerFn({ method: "POST" })
         .eq("project_id", data.id)
         .order("created_at", { ascending: false })
         .limit(500),
+      (supabase as unknown as AnySupabase)
+        .from("project_stage_snapshots")
+        .select("id,stage,agent,triggered_by,reason,created_at")
+        .eq("project_id", data.id)
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase.rpc("my_project_role", { _project: data.id }),
     ]);
     if (pErr) throw new Error(pErr.message);
     return {
@@ -120,6 +136,8 @@ export const getProject = createServerFn({ method: "POST" })
       artifacts: artifacts ?? [],
       versions: versions ?? [],
       events: events ?? [],
+      snapshots: snapshots ?? [],
+      my_role: (myRole ?? null) as "owner" | "editor" | "viewer" | null,
     };
   });
 
@@ -540,6 +558,7 @@ export const reassignStage = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase } = context;
+    await assertCanEdit(supabase, data.project_id);
     const { data: run } = await supabase
       .from("runs")
       .select("agent")
@@ -570,7 +589,8 @@ export const rerunStage = createServerFn({ method: "POST" })
     z.object({ project_id: z.string().uuid(), stage: z.enum(STAGES) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
+    await assertCanEdit(supabase, data.project_id);
     const { data: project, error: pErr } = await supabase
       .from("projects")
       .select("*")
@@ -642,6 +662,41 @@ export const rerunStage = createServerFn({ method: "POST" })
       });
     }
 
+    // Persistent stage-history snapshot (separate from artifact_versions)
+    const { data: latestVersion } = await supabase
+      .from("artifact_versions")
+      .select("id,version,source,created_at")
+      .eq("project_id", project.id)
+      .eq("tab", tabName)
+      .eq("kind", kindName)
+      .order("version", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    await supabase.from("project_stage_snapshots").insert({
+      project_id: project.id,
+      stage,
+      agent: stageAgent,
+      triggered_by: userId,
+      reason: "rerun",
+      run_snapshot: runRow ?? null,
+      artifact_snapshot: existing ?? null,
+      version_snapshot: latestVersion ?? null,
+    });
+
+    // Invalidate downstream stages (mark as stale, don't cascade-execute)
+    const downstream = downstreamStages(stage as StageId);
+    if (downstream.length) {
+      await supabase
+        .from("runs")
+        .update({ status: "stale" })
+        .eq("project_id", project.id)
+        .in("stage", downstream as unknown as ("audit" | "code" | "content" | "ingest" | "research" | "strategy")[])
+        .in("status", ["complete", "failed"]);
+      for (const ds of downstream) {
+        await logEvent(supabase, project.id, ds, null, "stage_invalidated", `Upstream ${stage} rerun`);
+      }
+    }
+
     // Mark project running + stage running
     await supabase.from("projects").update({ status: "running" }).eq("id", project.id);
     await supabase.from("runs").update({
@@ -651,6 +706,7 @@ export const rerunStage = createServerFn({ method: "POST" })
       error: null,
     }).eq("project_id", project.id).eq("stage", stage);
     await logEvent(supabase, project.id, stage, stageAgent, "stage_rerun_started", `Manual rerun by ${stageAgent}`);
+
 
     try {
       if (stage === "ingest") {
