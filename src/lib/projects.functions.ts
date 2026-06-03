@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { chatStream, chatComplete } from "./ai-gateway.server";
 import { fetchGithubBundle, bundleToMarkdown, parseGithubUrl } from "./github.server";
-import { STAGE_AGENT, AGENT_BY_ID, type AgentId } from "./agents";
+import { STAGE_AGENT, AGENT_BY_ID, downstreamStages, type AgentId, type StageId } from "./agents";
 
 const AGENT_IDS = Object.keys(AGENT_BY_ID) as AgentId[];
 
