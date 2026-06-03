@@ -679,7 +679,7 @@ export const rerunStage = createServerFn({ method: "POST" })
         .from("runs")
         .update({ status: "stale" })
         .eq("project_id", project.id)
-        .in("stage", downstream as unknown as string[])
+        .in("stage", downstream as unknown as ("audit" | "code" | "content" | "ingest" | "research" | "strategy")[])
         .in("status", ["complete", "failed"]);
       for (const ds of downstream) {
         await logEvent(supabase, project.id, ds, null, "stage_invalidated", `Upstream ${stage} rerun`);
