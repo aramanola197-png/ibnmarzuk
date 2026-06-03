@@ -10,8 +10,6 @@ const AGENT_IDS = Object.keys(AGENT_BY_ID) as AgentId[];
 type AnySupabase = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   from: (table: string) => any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  rpc: (fn: string, args?: Record<string, unknown>) => any;
 };
 async function logEvent(
   supabase: AnySupabase,
@@ -34,7 +32,8 @@ async function logEvent(
   }
 }
 
-async function assertCanEdit(supabase: AnySupabase, projectId: string) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function assertCanEdit(supabase: any, projectId: string) {
   const { data, error } = await supabase.rpc("can_edit_project", { _project: projectId });
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Forbidden: editor or owner role required for this project.");
