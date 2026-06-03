@@ -12,6 +12,7 @@ import { ArtifactViewer } from "@/components/ArtifactViewer";
 import { ArtifactHistory } from "@/components/ArtifactHistory";
 import { AuditTrail } from "@/components/AuditTrail";
 import { StageControls } from "@/components/StageControls";
+import { MembersPanel } from "@/components/MembersPanel";
 import { useProjectRealtime } from "@/hooks/useProjectRealtime";
 import { ArrowLeft, CheckCircle2, Circle, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
