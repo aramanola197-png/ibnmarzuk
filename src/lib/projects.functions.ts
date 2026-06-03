@@ -651,6 +651,41 @@ export const rerunStage = createServerFn({ method: "POST" })
       });
     }
 
+    // Persistent stage-history snapshot (separate from artifact_versions)
+    const { data: latestVersion } = await supabase
+      .from("artifact_versions")
+      .select("id,version,source,created_at")
+      .eq("project_id", project.id)
+      .eq("tab", tabName)
+      .eq("kind", kindName)
+      .order("version", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    await supabase.from("project_stage_snapshots").insert({
+      project_id: project.id,
+      stage,
+      agent: stageAgent,
+      triggered_by: userId,
+      reason: "rerun",
+      run_snapshot: runRow ?? null,
+      artifact_snapshot: existing ?? null,
+      version_snapshot: latestVersion ?? null,
+    });
+
+    // Invalidate downstream stages (mark as stale, don't cascade-execute)
+    const downstream = downstreamStages(stage as StageId);
+    if (downstream.length) {
+      await supabase
+        .from("runs")
+        .update({ status: "stale" })
+        .eq("project_id", project.id)
+        .in("stage", downstream as unknown as string[])
+        .in("status", ["complete", "failed"]);
+      for (const ds of downstream) {
+        await logEvent(supabase, project.id, ds, null, "stage_invalidated", `Upstream ${stage} rerun`);
+      }
+    }
+
     // Mark project running + stage running
     await supabase.from("projects").update({ status: "running" }).eq("id", project.id);
     await supabase.from("runs").update({
@@ -660,6 +695,7 @@ export const rerunStage = createServerFn({ method: "POST" })
       error: null,
     }).eq("project_id", project.id).eq("stage", stage);
     await logEvent(supabase, project.id, stage, stageAgent, "stage_rerun_started", `Manual rerun by ${stageAgent}`);
+
 
     try {
       if (stage === "ingest") {
