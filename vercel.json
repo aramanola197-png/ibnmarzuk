@@ -1,11 +1,6 @@
 {
   "buildCommand": "npm run build",
   "framework": null,
-  "functions": {
-    "src/server.ts": {
-      "runtime": "nodejs18.x"
-    }
-  },
   "routes": [
     {
       "src": "^(?!/dist/client/).*",
