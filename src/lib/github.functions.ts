@@ -64,6 +64,22 @@ export const pushProjectToGithub = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => PushInput.parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+
+    // Permission gate: only owners/editors can push.
+    const { data: canPush, error: permErr } = await supabase.rpc("can_push_github", {
+      _project: data.project_id,
+    });
+    if (permErr) throw new Error(permErr.message);
+    if (!canPush) {
+      await supabase.from("execution_audit_logs").insert({
+        project_id: data.project_id,
+        actor_id: userId,
+        event_type: "github_permission_denied",
+        payload: { repo_name: data.repo_name },
+      });
+      throw new Error("You do not have permission to perform GitHub operations.");
+    }
+
     const { data: cred } = await supabase
       .from("user_credentials")
       .select("value,meta")
@@ -71,6 +87,7 @@ export const pushProjectToGithub = createServerFn({ method: "POST" })
       .eq("kind", "github_pat")
       .maybeSingle();
     if (!cred) throw new Error("Connect GitHub first.");
+
 
     const { data: project } = await supabase
       .from("projects")
