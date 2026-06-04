@@ -945,13 +945,7 @@ export const restoreStageSnapshot = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertCan(
-      supabase,
-      "has_project_role",
-      data.project_id,
-      "Only the project owner can restore a snapshot.",
-    ).catch(async () => {
-      // fall back: use direct rpc with role param
+    {
       const { data: ok, error } = await supabase.rpc("has_project_role", {
         _project: data.project_id,
         _user: userId,
@@ -959,7 +953,8 @@ export const restoreStageSnapshot = createServerFn({ method: "POST" })
       });
       if (error) throw new Error(error.message);
       if (!ok) throw new Error("Only the project owner can restore a snapshot.");
-    });
+    }
+
 
     const { data: snap, error: sErr } = await supabase
       .from("project_stage_snapshots")
