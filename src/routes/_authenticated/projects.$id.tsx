@@ -13,8 +13,13 @@ import { ArtifactHistory } from "@/components/ArtifactHistory";
 import { AuditTrail } from "@/components/AuditTrail";
 import { StageControls } from "@/components/StageControls";
 import { MembersPanel } from "@/components/MembersPanel";
+import { AuditLogPanel } from "@/components/AuditLogPanel";
+import { ExecutionMetricsCard } from "@/components/ExecutionMetricsCard";
+import { StaleBadge } from "@/components/StaleBadge";
+import { can } from "@/lib/permissions";
 import { useProjectRealtime } from "@/hooks/useProjectRealtime";
 import { ArrowLeft, CheckCircle2, Circle, Loader2, RefreshCw, XCircle } from "lucide-react";
+
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/projects/$id")({
