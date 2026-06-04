@@ -131,9 +131,22 @@ function Workspace() {
                 </TabsTrigger>
               );
             })}
+            {META_TABS.map((t) => (
+              <TabsTrigger key={t} value={t}>{t}</TabsTrigger>
+            ))}
           </TabsList>
+          <TabsContent value="Access" className="mt-6">
+            <MembersPanel projectId={id} myRole={myRole} />
+          </TabsContent>
+          <TabsContent value="Audit" className="mt-6">
+            <AuditLogPanel projectId={id} />
+          </TabsContent>
+          <TabsContent value="Metrics" className="mt-6">
+            <ExecutionMetricsCard projectId={id} />
+          </TabsContent>
           {TABS.map((tab) => {
             const items = artifacts.filter((a) => a.tab === tab);
+
             const tabStages = STAGES.filter((s) => s.tab === tab);
             const isRunning = tabStages.some((s) => getStageStatus(s.id) === "running");
             return (
