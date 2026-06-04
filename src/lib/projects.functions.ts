@@ -632,20 +632,13 @@ export const rerunStage = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await assertCanEdit(supabase, data.project_id);
     await audit(supabase, data.project_id, userId, "stage_rerun_started", { stage: data.stage });
-
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z.object({ project_id: z.string().uuid(), stage: z.enum(STAGES) }).parse(d),
-  )
-  .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    await assertCanEdit(supabase, data.project_id);
     const { data: project, error: pErr } = await supabase
       .from("projects")
       .select("*")
       .eq("id", data.project_id)
       .single();
     if (pErr || !project) throw new Error(pErr?.message ?? "Project not found");
+
 
     const stage = data.stage as Stage;
 
