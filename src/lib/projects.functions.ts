@@ -1015,7 +1015,7 @@ export const restoreStageSnapshot = createServerFn({ method: "POST" })
           kind: art.kind,
           title: art.title ?? `${stage} (restored)`,
           content_md: art.content_md ?? null,
-          content_json: art.content_json ?? null,
+          content_json: (art.content_json ?? null) as never,
         },
         { onConflict: "project_id,tab,kind" },
       );
