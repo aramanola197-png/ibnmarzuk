@@ -1,0 +1,15 @@
+{
+  "buildCommand": "npm run build",
+  "framework": null,
+  "functions": {
+    "src/server.ts": {
+      "runtime": "nodejs22.x"
+    }
+  },
+  "routes": [
+    {
+      "src": "^(?!/dist/client/).*",
+      "dest": "/src/server.ts"
+    }
+  ]
+}
