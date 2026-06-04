@@ -8,11 +8,11 @@
     },
     {
       "src": "/api/(.*)",
-      "dest": "/api/index.cjs"
+      "dest": "/api/index.js"
     },
     {
       "src": "/(.*)",
-      "dest": "/api/index.cjs"
+      "dest": "/api/index.js"
     }
   ]
 }
