@@ -4,7 +4,7 @@
   "routes": [
     {
       "src": "^(?!/dist/client/).*",
-      "dest": "/api/index.js"
+      "dest": "/api/index.cjs"
     }
   ]
 }
