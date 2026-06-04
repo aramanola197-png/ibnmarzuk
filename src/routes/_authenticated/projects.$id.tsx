@@ -60,6 +60,9 @@ function Workspace() {
   const artifacts = data?.artifacts ?? [];
   const versions = data?.versions ?? [];
   const events = data?.events ?? [];
+  const myRole = (data?.my_role ?? null) as "owner" | "editor" | "viewer" | null;
+  const canEdit = can.edit(myRole);
+
 
   const getStageStatus = (stage: string) =>
     runs.find((r) => r.stage === stage)?.status ?? "pending";
