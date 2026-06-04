@@ -870,3 +870,194 @@ export const rerunStage = createServerFn({ method: "POST" })
       return { ok: false, error: msg };
     }
   });
+
+// ============================================================================
+// Audit logs, agent assignment history, execution metrics, snapshot restore
+// ============================================================================
+
+export const listAuditLogs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      project_id: z.string().uuid(),
+      limit: z.number().int().min(1).max(500).default(200),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: rows, error } = await supabase
+      .from("execution_audit_logs")
+      .select("id,event_type,actor_id,payload,run_id,created_at")
+      .eq("project_id", data.project_id)
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (error) throw new Error(error.message);
+    return { logs: rows ?? [] };
+  });
+
+export const listAgentAssignments = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      project_id: z.string().uuid(),
+      stage: z.string().min(1).max(50).optional(),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q: any = supabase
+      .from("project_agent_assignments")
+      .select("*")
+      .eq("project_id", data.project_id)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (data.stage) q = q.eq("stage", data.stage);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return { assignments: rows ?? [] };
+  });
+
+export const listExecutionMetrics = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ project_id: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: rows, error } = await supabase
+      .from("execution_metrics")
+      .select("*")
+      .eq("project_id", data.project_id)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) throw new Error(error.message);
+    return { metrics: rows ?? [] };
+  });
+
+export const restoreStageSnapshot = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      project_id: z.string().uuid(),
+      snapshot_id: z.string().uuid(),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await assertCan(
+      supabase,
+      "has_project_role",
+      data.project_id,
+      "Only the project owner can restore a snapshot.",
+    ).catch(async () => {
+      // fall back: use direct rpc with role param
+      const { data: ok, error } = await supabase.rpc("has_project_role", {
+        _project: data.project_id,
+        _user: userId,
+        _role: "owner",
+      });
+      if (error) throw new Error(error.message);
+      if (!ok) throw new Error("Only the project owner can restore a snapshot.");
+    });
+
+    const { data: snap, error: sErr } = await supabase
+      .from("project_stage_snapshots")
+      .select("*")
+      .eq("id", data.snapshot_id)
+      .eq("project_id", data.project_id)
+      .single();
+    if (sErr || !snap) throw new Error(sErr?.message ?? "Snapshot not found");
+
+    await audit(supabase, data.project_id, userId, "snapshot_restore_started", {
+      snapshot_id: snap.id,
+      stage: snap.stage,
+    });
+
+    const stage = snap.stage as StageId;
+
+    // Take a fresh snapshot of the current state before overwriting
+    const tab = (snap.artifact_snapshot as { tab?: string } | null)?.tab ?? null;
+    const kind = (snap.artifact_snapshot as { kind?: string } | null)?.kind ?? null;
+    let currentArtifact: Record<string, unknown> | null = null;
+    if (tab && kind) {
+      const { data: cur } = await supabase
+        .from("artifacts")
+        .select("project_id,tab,kind,title,content_md,content_json")
+        .eq("project_id", data.project_id)
+        .eq("tab", tab)
+        .eq("kind", kind)
+        .maybeSingle();
+      currentArtifact = cur ?? null;
+    }
+    const { data: curRun } = await supabase
+      .from("runs")
+      .select("*")
+      .eq("project_id", data.project_id)
+      .eq("stage", stage)
+      .maybeSingle();
+
+    await supabase.from("project_stage_snapshots").insert({
+      project_id: data.project_id,
+      stage,
+      agent: curRun?.agent ?? null,
+      triggered_by: userId,
+      reason: "pre-restore",
+      run_snapshot: curRun ?? null,
+      artifact_snapshot: currentArtifact,
+      version_snapshot: null,
+    });
+
+    // Write the snapshot artifact back
+    const art = snap.artifact_snapshot as
+      | { tab?: string; kind?: string; title?: string; content_md?: string | null; content_json?: unknown }
+      | null;
+    if (art && art.tab && art.kind) {
+      await supabase.from("artifacts").upsert(
+        {
+          project_id: data.project_id,
+          tab: art.tab,
+          kind: art.kind,
+          title: art.title ?? `${stage} (restored)`,
+          content_md: art.content_md ?? null,
+          content_json: art.content_json ?? null,
+        },
+        { onConflict: "project_id,tab,kind" },
+      );
+    }
+
+    // Restore the run agent if present
+    if (snap.agent) {
+      await supabase
+        .from("runs")
+        .update({ agent: snap.agent, status: "complete", error: null })
+        .eq("project_id", data.project_id)
+        .eq("stage", stage);
+    }
+
+    // Mark downstream stages stale
+    const downstream = downstreamStages(stage);
+    if (downstream.length) {
+      await supabase
+        .from("runs")
+        .update({ status: "stale" })
+        .eq("project_id", data.project_id)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .in("stage", downstream as any)
+        .in("status", ["complete", "failed"]);
+      for (const ds of downstream) {
+        await audit(supabase, data.project_id, userId, "stage_invalidated", {
+          stage: ds,
+          reason: "snapshot_restore",
+          upstream: stage,
+        });
+      }
+    }
+
+    await audit(supabase, data.project_id, userId, "snapshot_restore_completed", {
+      snapshot_id: snap.id,
+      stage,
+    });
+    await logEvent(supabase, data.project_id, stage, snap.agent ?? null, "snapshot_restored", "Snapshot restored");
+    return { ok: true };
+  });
