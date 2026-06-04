@@ -999,7 +999,7 @@ export const restoreStageSnapshot = createServerFn({ method: "POST" })
       triggered_by: userId,
       reason: "pre-restore",
       run_snapshot: curRun ?? null,
-      artifact_snapshot: currentArtifact,
+      artifact_snapshot: (currentArtifact ?? null) as never,
       version_snapshot: null,
     });
 
