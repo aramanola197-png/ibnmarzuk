@@ -3,7 +3,7 @@
   "framework": null,
   "functions": {
     "src/server.ts": {
-      "runtime": "nodejs22.x"
+      "runtime": "nodejs18.x"
     }
   },
   "routes": [
