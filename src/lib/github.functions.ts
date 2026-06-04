@@ -172,6 +172,13 @@ export const pushProjectToGithub = createServerFn({ method: "POST" })
 
     const repoUrl = `https://github.com/${repoFullName}`;
     await supabase.from("projects").update({ github_repo_url: repoUrl }).eq("id", project.id);
+    await supabase.from("execution_audit_logs").insert({
+      project_id: project.id,
+      actor_id: userId,
+      event_type: "github_push",
+      payload: { repo_url: repoUrl, files: files.length, repo_name: data.repo_name },
+    });
 
     return { ok: true, repo_url: repoUrl, files: files.length };
+
   });
