@@ -37,6 +37,8 @@ const STAGES = [
 ] as const;
 
 const TABS = ["Research", "Strategy", "Development", "Content", "Submission"] as const;
+const META_TABS = ["Access", "Audit", "Metrics"] as const;
+
 
 function Workspace() {
   const { id } = Route.useParams();
