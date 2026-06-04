@@ -1,18 +1,11 @@
-const fs = require('fs');
-const path = require('path');
-
-async function loadServerEntry() {
-  const serverPath = path.join(__dirname, '..', 'dist', 'server', 'server.js');
-  if (!fs.existsSync(serverPath)) {
-    throw new Error('Built server entry not found. Ensure `npm run build` runs during Vercel build.');
-  }
-  const mod = require(serverPath);
-  return (mod && mod.default) || mod;
-}
-
 module.exports = async function (req, res) {
   try {
-    const serverEntry = await loadServerEntry();
+    const mod = await import('@tanstack/react-start/server-entry');
+    const serverEntry = (mod && (mod.default ?? mod));
+    if (!serverEntry || typeof serverEntry.fetch !== 'function') {
+      throw new Error('Server entry does not export a fetch handler');
+    }
+
     const url = new URL(req.url, `https://${req.headers.host}`);
     const init = {
       method: req.method,
