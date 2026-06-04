@@ -72,7 +72,7 @@ export function MembersPanel({
           Owners and editors can reassign agents and rerun stages. Viewers can read only.
         </p>
         <ul className="rounded-lg border border-border divide-y divide-border bg-card/40">
-          {(data?.members ?? []).map((m) => (
+          {((data?.members ?? []) as Array<{ user_id: string; role: "owner" | "editor" | "viewer"; profile: { display_name: string | null } | null }>).map((m) => (
             <li key={m.user_id} className="flex items-center gap-3 px-3 py-2.5">
               <div className="size-7 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-[11px] font-mono">
                 {(m.profile?.display_name ?? "?").slice(0, 1).toUpperCase()}

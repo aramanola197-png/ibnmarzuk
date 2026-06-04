@@ -13,8 +13,13 @@ import { ArtifactHistory } from "@/components/ArtifactHistory";
 import { AuditTrail } from "@/components/AuditTrail";
 import { StageControls } from "@/components/StageControls";
 import { MembersPanel } from "@/components/MembersPanel";
+import { AuditLogPanel } from "@/components/AuditLogPanel";
+import { ExecutionMetricsCard } from "@/components/ExecutionMetricsCard";
+import { StaleBadge } from "@/components/StaleBadge";
+import { can } from "@/lib/permissions";
 import { useProjectRealtime } from "@/hooks/useProjectRealtime";
 import { ArrowLeft, CheckCircle2, Circle, Loader2, RefreshCw, XCircle } from "lucide-react";
+
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/projects/$id")({
@@ -32,6 +37,8 @@ const STAGES = [
 ] as const;
 
 const TABS = ["Research", "Strategy", "Development", "Content", "Submission"] as const;
+const META_TABS = ["Access", "Audit", "Metrics"] as const;
+
 
 function Workspace() {
   const { id } = Route.useParams();
@@ -53,6 +60,9 @@ function Workspace() {
   const artifacts = data?.artifacts ?? [];
   const versions = data?.versions ?? [];
   const events = data?.events ?? [];
+  const myRole = (data?.my_role ?? null) as "owner" | "editor" | "viewer" | null;
+  const canEdit = can.edit(myRole);
+
 
   const getStageStatus = (stage: string) =>
     runs.find((r) => r.stage === stage)?.status ?? "pending";
@@ -121,9 +131,22 @@ function Workspace() {
                 </TabsTrigger>
               );
             })}
+            {META_TABS.map((t) => (
+              <TabsTrigger key={t} value={t}>{t}</TabsTrigger>
+            ))}
           </TabsList>
+          <TabsContent value="Access" className="mt-6">
+            <MembersPanel projectId={id} myRole={myRole} />
+          </TabsContent>
+          <TabsContent value="Audit" className="mt-6">
+            <AuditLogPanel projectId={id} />
+          </TabsContent>
+          <TabsContent value="Metrics" className="mt-6">
+            <ExecutionMetricsCard projectId={id} />
+          </TabsContent>
           {TABS.map((tab) => {
             const items = artifacts.filter((a) => a.tab === tab);
+
             const tabStages = STAGES.filter((s) => s.tab === tab);
             const isRunning = tabStages.some((s) => getStageStatus(s.id) === "running");
             return (

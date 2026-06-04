@@ -94,6 +94,78 @@ export type Database = {
           },
         ]
       }
+      execution_audit_logs: {
+        Row: {
+          actor_id: string | null
+          created_at: string
+          event_type: string
+          id: string
+          payload: Json | null
+          project_id: string
+          run_id: string | null
+        }
+        Insert: {
+          actor_id?: string | null
+          created_at?: string
+          event_type: string
+          id?: string
+          payload?: Json | null
+          project_id: string
+          run_id?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          created_at?: string
+          event_type?: string
+          id?: string
+          payload?: Json | null
+          project_id?: string
+          run_id?: string | null
+        }
+        Relationships: []
+      }
+      execution_metrics: {
+        Row: {
+          agent_count: number
+          artifact_count: number
+          created_at: string
+          deployment_count: number
+          estimated_cost: number
+          id: string
+          project_id: string
+          run_id: string | null
+          runtime_seconds: number
+          tokens_used: number
+          updated_at: string
+        }
+        Insert: {
+          agent_count?: number
+          artifact_count?: number
+          created_at?: string
+          deployment_count?: number
+          estimated_cost?: number
+          id?: string
+          project_id: string
+          run_id?: string | null
+          runtime_seconds?: number
+          tokens_used?: number
+          updated_at?: string
+        }
+        Update: {
+          agent_count?: number
+          artifact_count?: number
+          created_at?: string
+          deployment_count?: number
+          estimated_cost?: number
+          id?: string
+          project_id?: string
+          run_id?: string | null
+          runtime_seconds?: number
+          tokens_used?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       memories: {
         Row: {
           content: string
@@ -217,10 +289,45 @@ export type Database = {
         }
         Relationships: []
       }
+      project_agent_assignments: {
+        Row: {
+          changed_by: string | null
+          created_at: string
+          id: string
+          new_agent: string
+          old_agent: string | null
+          project_id: string
+          reason: string
+          stage: string
+        }
+        Insert: {
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          new_agent: string
+          old_agent?: string | null
+          project_id: string
+          reason?: string
+          stage: string
+        }
+        Update: {
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          new_agent?: string
+          old_agent?: string | null
+          project_id?: string
+          reason?: string
+          stage?: string
+        }
+        Relationships: []
+      }
       project_members: {
         Row: {
           created_at: string
           project_id: string
+          removed_at: string | null
+          removed_by: string | null
           role: Database["public"]["Enums"]["project_role"]
           updated_at: string
           user_id: string
@@ -228,6 +335,8 @@ export type Database = {
         Insert: {
           created_at?: string
           project_id: string
+          removed_at?: string | null
+          removed_by?: string | null
           role?: Database["public"]["Enums"]["project_role"]
           updated_at?: string
           user_id: string
@@ -235,6 +344,8 @@ export type Database = {
         Update: {
           created_at?: string
           project_id?: string
+          removed_at?: string | null
+          removed_by?: string | null
           role?: Database["public"]["Enums"]["project_role"]
           updated_at?: string
           user_id?: string
@@ -483,7 +594,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_deploy_project: { Args: { _project: string }; Returns: boolean }
       can_edit_project: { Args: { _project: string }; Returns: boolean }
+      can_manage_members: { Args: { _project: string }; Returns: boolean }
+      can_publish_artifact: { Args: { _project: string }; Returns: boolean }
+      can_push_github: { Args: { _project: string }; Returns: boolean }
       has_project_role: {
         Args: {
           _project: string

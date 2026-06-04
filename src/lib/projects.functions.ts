@@ -32,12 +32,39 @@ async function logEvent(
   }
 }
 
+async function audit(
+  supabase: AnySupabase,
+  projectId: string,
+  actorId: string | null,
+  eventType: string,
+  payload: Record<string, unknown> = {},
+  runId: string | null = null,
+) {
+  try {
+    await supabase.from("execution_audit_logs").insert({
+      project_id: projectId,
+      run_id: runId,
+      actor_id: actorId,
+      event_type: eventType,
+      payload,
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function assertCan(supabase: any, fn: string, projectId: string, msg: string) {
+  const { data, error } = await supabase.rpc(fn, { _project: projectId });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error(msg);
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function assertCanEdit(supabase: any, projectId: string) {
-  const { data, error } = await supabase.rpc("can_edit_project", { _project: projectId });
-  if (error) throw new Error(error.message);
-  if (!data) throw new Error("Forbidden: editor or owner role required for this project.");
+  return assertCan(supabase, "can_edit_project", projectId, "Forbidden: editor or owner role required for this project.");
 }
+
 
 const CreateInput = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -557,7 +584,7 @@ export const reassignStage = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
     await assertCanEdit(supabase, data.project_id);
     const { data: run } = await supabase
       .from("runs")
@@ -572,6 +599,19 @@ export const reassignStage = createServerFn({ method: "POST" })
       .eq("project_id", data.project_id)
       .eq("stage", data.stage);
     if (error) throw new Error(error.message);
+    await supabase.from("project_agent_assignments").insert({
+      project_id: data.project_id,
+      stage: data.stage,
+      old_agent: prev,
+      new_agent: data.agent,
+      reason: "manual_reassign",
+      changed_by: userId,
+    });
+    await audit(supabase, data.project_id, userId, "agent_reassigned", {
+      stage: data.stage,
+      old_agent: prev,
+      new_agent: data.agent,
+    });
     await logEvent(
       supabase,
       data.project_id,
@@ -591,12 +631,14 @@ export const rerunStage = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await assertCanEdit(supabase, data.project_id);
+    await audit(supabase, data.project_id, userId, "stage_rerun_started", { stage: data.stage });
     const { data: project, error: pErr } = await supabase
       .from("projects")
       .select("*")
       .eq("id", data.project_id)
       .single();
     if (pErr || !project) throw new Error(pErr?.message ?? "Project not found");
+
 
     const stage = data.stage as Stage;
 
@@ -777,6 +819,36 @@ export const rerunStage = createServerFn({ method: "POST" })
       }).eq("project_id", project.id).eq("stage", stage);
       await logEvent(supabase, project.id, stage, stageAgent, "stage_completed", "Rerun complete");
 
+      // Metrics: count artifacts for this project, compute runtime from started_at.
+      try {
+        const { data: doneRun } = await supabase
+          .from("runs")
+          .select("id,started_at,finished_at")
+          .eq("project_id", project.id)
+          .eq("stage", stage)
+          .maybeSingle();
+        const startMs = doneRun?.started_at ? new Date(doneRun.started_at).getTime() : Date.now();
+        const endMs = doneRun?.finished_at ? new Date(doneRun.finished_at).getTime() : Date.now();
+        const runtimeSec = Math.max(0, Math.round((endMs - startMs) / 1000));
+        const { count: artifactCount } = await supabase
+          .from("artifacts")
+          .select("id", { count: "exact", head: true })
+          .eq("project_id", project.id);
+        await supabase.from("execution_metrics").insert({
+          project_id: project.id,
+          run_id: doneRun?.id ?? null,
+          agent_count: 1,
+          artifact_count: artifactCount ?? 0,
+          runtime_seconds: runtimeSec,
+          tokens_used: 0,
+          estimated_cost: 0,
+          deployment_count: 0,
+        });
+      } catch {
+        // non-fatal
+      }
+      await audit(supabase, project.id, userId, "stage_rerun_completed", { stage });
+
       // Recompute project status — complete if all runs complete, else running
       const { data: allRuns } = await supabase
         .from("runs")
@@ -787,6 +859,7 @@ export const rerunStage = createServerFn({ method: "POST" })
       const nextStatus = anyFailed ? "failed" : anyPendingOrRunning ? "running" : "complete";
       await supabase.from("projects").update({ status: nextStatus }).eq("id", project.id);
       return { ok: true };
+
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await supabase.from("runs").update({
@@ -796,4 +869,190 @@ export const rerunStage = createServerFn({ method: "POST" })
       await supabase.from("projects").update({ status: "failed" }).eq("id", project.id);
       return { ok: false, error: msg };
     }
+  });
+
+// ============================================================================
+// Audit logs, agent assignment history, execution metrics, snapshot restore
+// ============================================================================
+
+export const listAuditLogs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      project_id: z.string().uuid(),
+      limit: z.number().int().min(1).max(500).default(200),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: rows, error } = await supabase
+      .from("execution_audit_logs")
+      .select("id,event_type,actor_id,payload,run_id,created_at")
+      .eq("project_id", data.project_id)
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (error) throw new Error(error.message);
+    return { logs: rows ?? [] };
+  });
+
+export const listAgentAssignments = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      project_id: z.string().uuid(),
+      stage: z.string().min(1).max(50).optional(),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q: any = supabase
+      .from("project_agent_assignments")
+      .select("*")
+      .eq("project_id", data.project_id)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (data.stage) q = q.eq("stage", data.stage);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return { assignments: rows ?? [] };
+  });
+
+export const listExecutionMetrics = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ project_id: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: rows, error } = await supabase
+      .from("execution_metrics")
+      .select("*")
+      .eq("project_id", data.project_id)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) throw new Error(error.message);
+    return { metrics: rows ?? [] };
+  });
+
+export const restoreStageSnapshot = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      project_id: z.string().uuid(),
+      snapshot_id: z.string().uuid(),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    {
+      const { data: ok, error } = await supabase.rpc("has_project_role", {
+        _project: data.project_id,
+        _user: userId,
+        _role: "owner",
+      });
+      if (error) throw new Error(error.message);
+      if (!ok) throw new Error("Only the project owner can restore a snapshot.");
+    }
+
+
+    const { data: snap, error: sErr } = await supabase
+      .from("project_stage_snapshots")
+      .select("*")
+      .eq("id", data.snapshot_id)
+      .eq("project_id", data.project_id)
+      .single();
+    if (sErr || !snap) throw new Error(sErr?.message ?? "Snapshot not found");
+
+    await audit(supabase, data.project_id, userId, "snapshot_restore_started", {
+      snapshot_id: snap.id,
+      stage: snap.stage,
+    });
+
+    const stage = snap.stage as StageId;
+
+    // Take a fresh snapshot of the current state before overwriting
+    const tab = (snap.artifact_snapshot as { tab?: string } | null)?.tab ?? null;
+    const kind = (snap.artifact_snapshot as { kind?: string } | null)?.kind ?? null;
+    let currentArtifact: Record<string, unknown> | null = null;
+    if (tab && kind) {
+      const { data: cur } = await supabase
+        .from("artifacts")
+        .select("project_id,tab,kind,title,content_md,content_json")
+        .eq("project_id", data.project_id)
+        .eq("tab", tab)
+        .eq("kind", kind)
+        .maybeSingle();
+      currentArtifact = cur ?? null;
+    }
+    const { data: curRun } = await supabase
+      .from("runs")
+      .select("*")
+      .eq("project_id", data.project_id)
+      .eq("stage", stage)
+      .maybeSingle();
+
+    await supabase.from("project_stage_snapshots").insert({
+      project_id: data.project_id,
+      stage,
+      agent: curRun?.agent ?? null,
+      triggered_by: userId,
+      reason: "pre-restore",
+      run_snapshot: curRun ?? null,
+      artifact_snapshot: (currentArtifact ?? null) as never,
+      version_snapshot: null,
+    });
+
+    // Write the snapshot artifact back
+    const art = snap.artifact_snapshot as
+      | { tab?: string; kind?: string; title?: string; content_md?: string | null; content_json?: unknown }
+      | null;
+    if (art && art.tab && art.kind) {
+      await supabase.from("artifacts").upsert(
+        {
+          project_id: data.project_id,
+          tab: art.tab,
+          kind: art.kind,
+          title: art.title ?? `${stage} (restored)`,
+          content_md: art.content_md ?? null,
+          content_json: (art.content_json ?? null) as never,
+        },
+        { onConflict: "project_id,tab,kind" },
+      );
+    }
+
+    // Restore the run agent if present
+    if (snap.agent) {
+      await supabase
+        .from("runs")
+        .update({ agent: snap.agent, status: "complete", error: null })
+        .eq("project_id", data.project_id)
+        .eq("stage", stage);
+    }
+
+    // Mark downstream stages stale
+    const downstream = downstreamStages(stage);
+    if (downstream.length) {
+      await supabase
+        .from("runs")
+        .update({ status: "stale" })
+        .eq("project_id", data.project_id)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .in("stage", downstream as any)
+        .in("status", ["complete", "failed"]);
+      for (const ds of downstream) {
+        await audit(supabase, data.project_id, userId, "stage_invalidated", {
+          stage: ds,
+          reason: "snapshot_restore",
+          upstream: stage,
+        });
+      }
+    }
+
+    await audit(supabase, data.project_id, userId, "snapshot_restore_completed", {
+      snapshot_id: snap.id,
+      stage,
+    });
+    await logEvent(supabase, data.project_id, stage, snap.agent ?? null, "snapshot_restored", "Snapshot restored");
+    return { ok: true };
   });
