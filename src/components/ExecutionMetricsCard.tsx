@@ -18,7 +18,23 @@ export function ExecutionMetricsCard({ projectId }: { projectId: string }) {
     artifact_count: number | null;
     deployment_count: number | null;
   }>;
-  const m = rows.reduce(
+  type Acc = {
+    runtime_seconds: number;
+    tokens_used: number;
+    estimated_cost: number;
+    agent_count: number;
+    artifact_count: number;
+    deployment_count: number;
+  };
+  const initial: Acc = {
+    runtime_seconds: 0,
+    tokens_used: 0,
+    estimated_cost: 0,
+    agent_count: 0,
+    artifact_count: 0,
+    deployment_count: 0,
+  };
+  const m: Acc = rows.reduce<Acc>(
     (acc, r) => ({
       runtime_seconds: acc.runtime_seconds + (r.runtime_seconds ?? 0),
       tokens_used: acc.tokens_used + (r.tokens_used ?? 0),
@@ -27,15 +43,9 @@ export function ExecutionMetricsCard({ projectId }: { projectId: string }) {
       artifact_count: acc.artifact_count + (r.artifact_count ?? 0),
       deployment_count: acc.deployment_count + (r.deployment_count ?? 0),
     }),
-    {
-      runtime_seconds: 0,
-      tokens_used: 0,
-      estimated_cost: 0,
-      agent_count: 0,
-      artifact_count: 0,
-      deployment_count: 0,
-    },
+    initial,
   );
+
 
 
   const fmtDuration = (s: number) =>
