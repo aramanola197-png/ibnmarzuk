@@ -10,7 +10,15 @@ export function ExecutionMetricsCard({ projectId }: { projectId: string }) {
     queryFn: () => fetchMetrics({ data: { project_id: projectId } }),
   });
 
-  const m = (data?.metrics ?? []).reduce(
+  const rows = (data?.metrics ?? []) as Array<{
+    runtime_seconds: number | null;
+    tokens_used: number | null;
+    estimated_cost: number | string | null;
+    agent_count: number | null;
+    artifact_count: number | null;
+    deployment_count: number | null;
+  }>;
+  const m = rows.reduce(
     (acc, r) => ({
       runtime_seconds: acc.runtime_seconds + (r.runtime_seconds ?? 0),
       tokens_used: acc.tokens_used + (r.tokens_used ?? 0),
@@ -28,6 +36,7 @@ export function ExecutionMetricsCard({ projectId }: { projectId: string }) {
       deployment_count: 0,
     },
   );
+
 
   const fmtDuration = (s: number) =>
     s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${(s / 3600).toFixed(1)}h`;
