@@ -819,6 +819,36 @@ export const rerunStage = createServerFn({ method: "POST" })
       }).eq("project_id", project.id).eq("stage", stage);
       await logEvent(supabase, project.id, stage, stageAgent, "stage_completed", "Rerun complete");
 
+      // Metrics: count artifacts for this project, compute runtime from started_at.
+      try {
+        const { data: doneRun } = await supabase
+          .from("runs")
+          .select("id,started_at,finished_at")
+          .eq("project_id", project.id)
+          .eq("stage", stage)
+          .maybeSingle();
+        const startMs = doneRun?.started_at ? new Date(doneRun.started_at).getTime() : Date.now();
+        const endMs = doneRun?.finished_at ? new Date(doneRun.finished_at).getTime() : Date.now();
+        const runtimeSec = Math.max(0, Math.round((endMs - startMs) / 1000));
+        const { count: artifactCount } = await supabase
+          .from("artifacts")
+          .select("id", { count: "exact", head: true })
+          .eq("project_id", project.id);
+        await supabase.from("execution_metrics").insert({
+          project_id: project.id,
+          run_id: doneRun?.id ?? null,
+          agent_count: 1,
+          artifact_count: artifactCount ?? 0,
+          runtime_seconds: runtimeSec,
+          tokens_used: 0,
+          estimated_cost: 0,
+          deployment_count: 0,
+        });
+      } catch {
+        // non-fatal
+      }
+      await audit(supabase, project.id, userId, "stage_rerun_completed", { stage });
+
       // Recompute project status — complete if all runs complete, else running
       const { data: allRuns } = await supabase
         .from("runs")
@@ -829,6 +859,7 @@ export const rerunStage = createServerFn({ method: "POST" })
       const nextStatus = anyFailed ? "failed" : anyPendingOrRunning ? "running" : "complete";
       await supabase.from("projects").update({ status: nextStatus }).eq("id", project.id);
       return { ok: true };
+
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await supabase.from("runs").update({
