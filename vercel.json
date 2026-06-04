@@ -3,7 +3,15 @@
   "framework": null,
   "routes": [
     {
-      "src": "^(?!/dist/client/).*",
+      "src": "/dist/client/(.*)",
+      "dest": "/dist/client/$1"
+    },
+    {
+      "src": "/api/(.*)",
+      "dest": "/api/index.cjs"
+    },
+    {
+      "src": "/(.*)",
       "dest": "/api/index.cjs"
     }
   ]
