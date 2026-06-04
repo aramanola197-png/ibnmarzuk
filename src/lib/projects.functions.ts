@@ -32,12 +32,39 @@ async function logEvent(
   }
 }
 
+async function audit(
+  supabase: AnySupabase,
+  projectId: string,
+  actorId: string | null,
+  eventType: string,
+  payload: Record<string, unknown> = {},
+  runId: string | null = null,
+) {
+  try {
+    await supabase.from("execution_audit_logs").insert({
+      project_id: projectId,
+      run_id: runId,
+      actor_id: actorId,
+      event_type: eventType,
+      payload,
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function assertCan(supabase: any, fn: string, projectId: string, msg: string) {
+  const { data, error } = await supabase.rpc(fn, { _project: projectId });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error(msg);
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function assertCanEdit(supabase: any, projectId: string) {
-  const { data, error } = await supabase.rpc("can_edit_project", { _project: projectId });
-  if (error) throw new Error(error.message);
-  if (!data) throw new Error("Forbidden: editor or owner role required for this project.");
+  return assertCan(supabase, "can_edit_project", projectId, "Forbidden: editor or owner role required for this project.");
 }
+
 
 const CreateInput = z.object({
   title: z.string().min(1).max(200).optional(),
