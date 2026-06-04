@@ -1,4 +1,4 @@
-module.exports = async function (req, res) {
+export default async function handler(req, res) {
   const requestUrl = req.url;
   const method = req.method;
   const host = req.headers.host;
@@ -21,7 +21,7 @@ module.exports = async function (req, res) {
 
   try {
     const mod = await import('@tanstack/react-start/server-entry');
-    const serverEntry = (mod && (mod.default ?? mod));
+    const serverEntry = mod?.default ?? mod;
     if (!serverEntry || typeof serverEntry.fetch !== 'function') {
       throw new Error('Server entry does not export a fetch handler');
     }
@@ -45,4 +45,4 @@ module.exports = async function (req, res) {
     res.setHeader('content-type', 'text/plain; charset=utf-8');
     res.end('Internal Server Error');
   }
-};
+}
