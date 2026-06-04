@@ -584,7 +584,7 @@ export const reassignStage = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
     await assertCanEdit(supabase, data.project_id);
     const { data: run } = await supabase
       .from("runs")
@@ -599,6 +599,19 @@ export const reassignStage = createServerFn({ method: "POST" })
       .eq("project_id", data.project_id)
       .eq("stage", data.stage);
     if (error) throw new Error(error.message);
+    await supabase.from("project_agent_assignments").insert({
+      project_id: data.project_id,
+      stage: data.stage,
+      old_agent: prev,
+      new_agent: data.agent,
+      reason: "manual_reassign",
+      changed_by: userId,
+    });
+    await audit(supabase, data.project_id, userId, "agent_reassigned", {
+      stage: data.stage,
+      old_agent: prev,
+      new_agent: data.agent,
+    });
     await logEvent(
       supabase,
       data.project_id,
@@ -611,6 +624,15 @@ export const reassignStage = createServerFn({ method: "POST" })
   });
 
 export const rerunStage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ project_id: z.string().uuid(), stage: z.enum(STAGES) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await assertCanEdit(supabase, data.project_id);
+    await audit(supabase, data.project_id, userId, "stage_rerun_started", { stage: data.stage });
+
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
     z.object({ project_id: z.string().uuid(), stage: z.enum(STAGES) }).parse(d),
