@@ -3,5 +3,4 @@ import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher"
 
 export const startInstance = createStart(() => ({
   functionMiddleware: [attachSupabaseAuth],
-  defaultSsr: "all",
 }))
