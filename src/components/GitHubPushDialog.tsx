@@ -17,9 +17,11 @@ interface Props {
   projectId: string;
   defaultName: string;
   onPushed?: (url: string) => void;
+  canEdit?: boolean;
 }
 
-export function GitHubPushDialog({ open, onOpenChange, projectId, defaultName, onPushed }: Props) {
+export function GitHubPushDialog({ open, onOpenChange, projectId, defaultName, onPushed, canEdit = true }: Props) {
+
   const status = useServerFn(getGithubStatus);
   const push = useServerFn(pushProjectToGithub);
   const { data: gh } = useQuery({ queryKey: ["gh-status"], queryFn: () => status(), enabled: open });
@@ -48,7 +50,11 @@ export function GitHubPushDialog({ open, onOpenChange, projectId, defaultName, o
           <DialogTitle className="flex items-center gap-2"><Github className="size-4" /> Push to GitHub</DialogTitle>
           <DialogDescription>Create a new repo and commit the generated files.</DialogDescription>
         </DialogHeader>
-        {!gh?.connected ? (
+        {!canEdit ? (
+          <div className="text-sm text-muted-foreground">
+            You need the editor or owner role on this project to push to GitHub.
+          </div>
+        ) : !gh?.connected ? (
           <div className="text-sm space-y-3">
             <p>You need to connect GitHub first.</p>
             <Link to="/settings"><Button><Github className="size-4" /> Connect GitHub <ExternalLink className="size-3.5 ml-1" /></Button></Link>
@@ -68,8 +74,9 @@ export function GitHubPushDialog({ open, onOpenChange, projectId, defaultName, o
         )}
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          {gh?.connected && <Button onClick={onPush} disabled={pushing || !name}>{pushing ? "Pushing…" : "Push to GitHub"}</Button>}
+          {canEdit && gh?.connected && <Button onClick={onPush} disabled={pushing || !name}>{pushing ? "Pushing…" : "Push to GitHub"}</Button>}
         </DialogFooter>
+
       </DialogContent>
     </Dialog>
   );
