@@ -17,9 +17,11 @@ interface Props {
   projectId: string;
   defaultName: string;
   onPushed?: (url: string) => void;
+  canEdit?: boolean;
 }
 
-export function GitHubPushDialog({ open, onOpenChange, projectId, defaultName, onPushed }: Props) {
+export function GitHubPushDialog({ open, onOpenChange, projectId, defaultName, onPushed, canEdit = true }: Props) {
+
   const status = useServerFn(getGithubStatus);
   const push = useServerFn(pushProjectToGithub);
   const { data: gh } = useQuery({ queryKey: ["gh-status"], queryFn: () => status(), enabled: open });
