@@ -1,13 +1,9 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "vite",
-  "buildCommand": "vite build",
-  "outputDirectory": "dist",
+  "version": 2,
+  "buildCommand": "npm run build",
   "installCommand": "npm install --legacy-peer-deps",
-  "engines": {
-    "node": "22.x"
-  },
-  "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+  "routes": [
+    { "handle": "filesystem" },
+    { "src": "/(.*)", "dest": "dist/server/server.js" }
   ]
 }
