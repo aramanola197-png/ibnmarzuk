@@ -5,12 +5,17 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite"
 import tailwindcss from "@tailwindcss/vite"
 import { nitro } from "nitro/vite"
 
+// Only enable the Nitro adapter when building for Vercel. The default
+// Lovable build pipeline expects the standard tanstackStart output in `dist/`,
+// and adding nitro globally redirects output to `.output/`, failing dist-check.
+const isVercel = !!process.env.VERCEL
+
 export default defineConfig({
   plugins: [
     tailwindcss(),
     tsconfigPaths(),
     tanstackStart(),
-    nitro(),
+    ...(isVercel ? [nitro()] : []),
     react(),
   ],
   server: {
