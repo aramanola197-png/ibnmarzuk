@@ -1,15 +1,34 @@
 # Vercel Deployment Setup
 
-This project deploys to Vercel via GitHub Actions. Every push to any branch triggers a preview deployment. Pushes to `main` trigger a production deployment.
+This project deploys to Vercel via GitHub Actions.
+
+- **Pull Requests** → automatic **Preview** deployment (uses the `preview` GitHub Environment). A bot comments the preview URL on the PR.
+- **Push to `main`** → **Production** deployment, gated by the `production` GitHub Environment (manual reviewer approval required before the job runs).
 
 ## Architecture
 
 - **Dev / Lovable builds**: Standard `vite build` → outputs to `dist/`
 - **Vercel builds**: `VERCEL=1` enables the Nitro adapter → outputs to `.vercel/output/` in the Build Output API format
 
-## Required GitHub Secrets
+## GitHub Environments (approval gate)
 
-Configure these in your GitHub repository settings: **Settings → Secrets and variables → Actions**.
+Create two environments in **Settings → Environments**:
+
+### `preview`
+- No required reviewers.
+- Holds **preview-safe** secrets only (Vercel token scoped to the team, Supabase publishable keys, etc.).
+- Used automatically for every PR.
+
+### `production`
+- **Required reviewers**: add at least one maintainer. GitHub will pause the workflow and request approval before the production job runs.
+- Optionally restrict to the `main` branch under **Deployment branches**.
+- Holds **production-only** secrets: `SUPABASE_SERVICE_ROLE_KEY`, `LOVABLE_API_KEY`, production `VERCEL_TOKEN`, etc.
+
+Put each secret on the environment where it should be readable. Secrets on `production` are **not** accessible to the `preview` job, so a PR from a fork can never read them.
+
+## Required Secrets
+
+Configure these on the appropriate **Environment** (Settings → Environments → `preview` / `production` → Add secret). Shared values can also live at the repo level under Settings → Secrets and variables → Actions.
 
 ### Vercel Credentials
 
